@@ -733,6 +733,7 @@ export {
 	collectPluginMcpOAuthCandidates,
 	installPlugin,
 	isOfficialPluginSlug,
+	parsePluginInstallArgs,
 	parsePluginSource,
 } from "./services/plugin-install";
 export type {

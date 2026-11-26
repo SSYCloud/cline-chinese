@@ -120,6 +120,32 @@ describe("official plugin install detection", () => {
 		});
 	});
 
+	it("passes the git subdirectory from the install args instead of the whole repository", async () => {
+		const result = await installMarketplaceEntry({
+			entry: {
+				id: "rtk",
+				type: "plugin",
+				name: "RTK",
+				install: {
+					args: [
+						"https://github.com/shengsuan/agent-craft",
+						"--git",
+						"--subdir",
+						"plugin/rtk",
+					],
+				},
+			},
+		});
+
+		expect(result).toMatchObject({ status: "installed" });
+		expect(installPluginMock).toHaveBeenCalledWith({
+			source: "https://github.com/shengsuan/agent-craft",
+			sourceType: "git",
+			subdir: "plugin/rtk",
+			force: false,
+		});
+	});
+
 	it("still short-circuits when the directory contains a plugin module", async () => {
 		const installDir = goalInstallDir();
 		await mkdir(join(installDir, "package"), { recursive: true });

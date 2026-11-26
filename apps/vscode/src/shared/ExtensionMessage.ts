@@ -137,6 +137,7 @@ export interface ExtensionState {
 	typesafeModel?: string
 	typesafeTestDeleteThreshold?: number
 	typesafeContextDeleteThreshold?: number
+	typesafeCommentDeleteThreshold?: number
 	typesafeBaseUrl?: string
 	typesafeCustomModelInfo?: ModelInfo
 	/** Whether a dedicated SystemOne API key is stored (the key itself is never sent to the webview). */

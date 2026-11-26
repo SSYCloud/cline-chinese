@@ -23,11 +23,19 @@
 // Before this, the VSCode button sent the literal text "/compact" to the model,
 // which the SDK does not treat as a runtime command, so the model improvised a
 // fake "Conversation Summary" instead of compacting (CLINE-2503).
+//
+// `/prune-messages` shares this path with a different transform: it drops the
+// tool calls and results Jev judges stale and persists the result as the same
+// sidecar, without a divider row because nothing is summarized.
 
+import { createSessionCompactionState } from "@cline/core"
 import type { Message as SdkMessage } from "@cline/llms"
 import type { ClineCompactionInfo, ClineMessage, TurnPhase } from "@shared/ExtensionMessage"
 import type { Mode } from "@shared/storage/types"
 import type { StateManager } from "@/core/storage/StateManager"
+import { resolveTypesafeConfig } from "@/services/typesafe-compaction/config"
+import { createJevAsker } from "@/services/typesafe-compaction/jev-asker"
+import { pruneToolCalls } from "@/services/typesafe-compaction/prune-messages"
 import { Logger } from "@/shared/services/Logger"
 import { buildCompactionMessage, parseCompactionNoticeMetadata } from "./message-translator"
 import { compactSessionMessages } from "./sdk-compaction"
@@ -40,8 +48,13 @@ import { prepareTaskResumeStartInput } from "./sdk-task-resume"
 import type { SdkSessionHost } from "./session-host"
 
 const COMPACTION_FAILURE_MESSAGE = "无法压缩对话。请重试。"
+const PRUNE_FAILURE_MESSAGE = "无法剪裁工具调用。请重试。"
 const COMPACTION_UNSUPPORTED_MESSAGE = "当前运行时尚不支持压缩功能。请更新 Cline Chinese后重试。"
 const COMPACTION_TURN_RUNNING_MESSAGE = "无法在响应进行中时压缩。请在当前回合完成后重试。"
+const PRUNE_NO_API_KEY_MESSAGE = "请先配置决策模型 API Key，再剪裁工具调用。"
+const PRUNE_NOTHING_TO_PRUNE_MESSAGE = "没有可剪裁的工具调用。"
+
+type CompactionOperation = "compact" | "prune"
 
 export interface SdkCompactionCoordinatorOptions {
 	stateManager: StateManager
@@ -71,8 +84,20 @@ export class SdkCompactionCoordinator {
 	 * nothing to compact or a turn is running.
 	 */
 	async compactTask(): Promise<void> {
+		await this.runOperation("compact")
+	}
+
+	/**
+	 * Drop the tool calls and results Jev judges no longer needed, persisting the
+	 * result the same way `/compact` does. User and assistant text is never edited.
+	 */
+	async pruneTask(): Promise<void> {
+		await this.runOperation("prune")
+	}
+
+	private async runOperation(operation: CompactionOperation): Promise<void> {
 		if (this.compactInFlight) {
-			Logger.warn("[SdkController] compactTask: a compaction is already in progress; ignoring")
+			Logger.warn(`[SdkController] ${operation}: a compaction is already in progress; ignoring`)
 			return
 		}
 
@@ -98,7 +123,7 @@ export class SdkCompactionCoordinator {
 					// the user asked to compact. Use the current host either way.
 					const current = this.options.sessions.getActiveSession()
 					if (current?.sessionId !== activeSession.sessionId) {
-						Logger.log("[SdkController] compactTask: Target changed while waiting for the mutex; cancelling")
+						Logger.log(`[SdkController] ${operation}: Target changed while waiting for the mutex; cancelling`)
 						return
 					}
 					if (current.isRunning) {
@@ -106,11 +131,11 @@ export class SdkCompactionCoordinator {
 						await this.options.postStateToWebview()
 						return
 					}
-					await this.runCompaction(current.sdkHost, current.sessionId)
+					await this.runCompaction(current.sdkHost, current.sessionId, operation)
 				})
 			} catch (error) {
-				Logger.error("[SdkController] compactTask failed:", error)
-				this.emitInfo(COMPACTION_FAILURE_MESSAGE, activeSession.sessionId)
+				Logger.error(`[SdkController] ${operation} failed:`, error)
+				this.emitInfo(failureMessage(operation), activeSession.sessionId)
 				await this.options.postStateToWebview()
 			} finally {
 				this.compactInFlight = false
@@ -120,7 +145,7 @@ export class SdkCompactionCoordinator {
 
 		const displayedTaskId = this.options.getDisplayedTaskId()
 		if (!displayedTaskId) {
-			Logger.warn("[SdkController] compactTask: No active session or displayed task to compact")
+			Logger.warn(`[SdkController] ${operation}: No active session or displayed task to compact`)
 			this.emitInfo("There is no task to compact.")
 			await this.options.postStateToWebview()
 			return
@@ -128,10 +153,10 @@ export class SdkCompactionCoordinator {
 
 		this.compactInFlight = true
 		try {
-			await this.compactDisplayedTask(displayedTaskId)
+			await this.compactDisplayedTask(displayedTaskId, operation)
 		} catch (error) {
-			Logger.error("[SdkController] compactTask failed:", error)
-			this.emitInfo(COMPACTION_FAILURE_MESSAGE, displayedTaskId)
+			Logger.error(`[SdkController] ${operation} failed:`, error)
+			this.emitInfo(failureMessage(operation), displayedTaskId)
 			await this.options.postStateToWebview()
 		} finally {
 			this.compactInFlight = false
@@ -144,14 +169,14 @@ export class SdkCompactionCoordinator {
 	 * session-rebuild mutex so a concurrent follow-up cannot resume the same task
 	 * in parallel; the follow-up waits, then reads the sidecar this persisted.
 	 */
-	private async compactDisplayedTask(taskId: string): Promise<void> {
+	private async compactDisplayedTask(taskId: string, operation: CompactionOperation): Promise<void> {
 		await this.options.rebuilds.runExclusive(async () => {
 			// Another path may have made this task active while we waited for the
 			// mutex. If so, compact that live session instead of resuming a second.
 			const active = this.options.sessions.getActiveSession()
 			if (active) {
 				if (active.sessionId !== taskId) {
-					Logger.log(`[SdkController] compactTask: Target changed while waiting to compact ${taskId}; cancelling`)
+					Logger.log(`[SdkController] ${operation}: Target changed while waiting to compact ${taskId}; cancelling`)
 					return
 				}
 				if (active.isRunning) {
@@ -159,13 +184,13 @@ export class SdkCompactionCoordinator {
 					await this.options.postStateToWebview()
 					return
 				}
-				await this.runCompaction(active.sdkHost, taskId)
+				await this.runCompaction(active.sdkHost, taskId, operation)
 				return
 			}
 
 			const resumeStart = await prepareTaskResumeStartInput(this.options, taskId)
 			if (this.options.sessions.getActiveSession() || this.options.getDisplayedTaskId() !== taskId) {
-				Logger.log(`[SdkController] compactTask: Target changed before resuming ${taskId}; cancelling`)
+				Logger.log(`[SdkController] ${operation}: Target changed before resuming ${taskId}; cancelling`)
 				return
 			}
 
@@ -186,20 +211,20 @@ export class SdkCompactionCoordinator {
 				// Starting may persist legacy conversion. Once it succeeds, complete
 				// compaction even if navigation changes the displayed/active task. The
 				// isolated host owns this session, while UI emitters fence stale rows.
-				await this.runCompaction(sdkHost, sessionId)
+				await this.runCompaction(sdkHost, sessionId, operation)
 			} finally {
 				try {
 					if (sessionId) {
 						await sdkHost.stop(sessionId)
 					}
 				} finally {
-					await sdkHost.dispose("compactDisplayedTask")
+					await sdkHost.dispose(`${operation}DisplayedTask`)
 				}
 			}
 		})
 	}
 
-	private async runCompaction(sdkHost: SdkSessionHost, sessionId: string): Promise<void> {
+	private async runCompaction(sdkHost: SdkSessionHost, sessionId: string, operation: CompactionOperation): Promise<void> {
 		if (!sdkHost.updateSessionCompactionState) {
 			this.emitInfo(COMPACTION_UNSUPPORTED_MESSAGE, sessionId)
 			await this.options.postStateToWebview()
@@ -210,6 +235,11 @@ export class SdkCompactionCoordinator {
 		if (messagesBefore === 0) {
 			this.emitInfo("No messages to compact.", sessionId)
 			await this.options.postStateToWebview()
+			return
+		}
+
+		if (operation === "prune") {
+			await this.runToolCallPrune(sdkHost, sessionId, messages)
 			return
 		}
 
@@ -286,6 +316,41 @@ export class SdkCompactionCoordinator {
 		}
 	}
 
+	private async runToolCallPrune(sdkHost: SdkSessionHost, sessionId: string, messages: SdkMessage[]): Promise<void> {
+		const typesafe = resolveTypesafeConfig(this.options.stateManager)
+		if (!typesafe.apiKey) {
+			this.emitInfo(PRUNE_NO_API_KEY_MESSAGE, sessionId)
+			await this.options.postStateToWebview()
+			return
+		}
+
+		const pruned = await pruneToolCalls(messages, createJevAsker(typesafe))
+		if (!pruned.changed) {
+			this.emitInfo(PRUNE_NOTHING_TO_PRUNE_MESSAGE, sessionId)
+			await this.options.postStateToWebview()
+			return
+		}
+
+		const state = createSessionCompactionState({
+			sourceMessages: messages,
+			compactedMessages: pruned.messages,
+			conversationId: sessionId,
+		})
+		const persisted = await sdkHost.updateSessionCompactionState?.(sessionId, state)
+		if (!persisted?.updated) {
+			throw new Error("Pruned tool calls could not be persisted.")
+		}
+
+		this.emitInfo(
+			`已剪裁工具调用：${messages.length} → ${pruned.messages.length} 条消息，保留 ${pruned.result.stats.kept} 个，截断 ${pruned.result.stats.resultsDropped} 个结果，删除 ${pruned.result.stats.callsDropped} 个调用。`,
+			sessionId,
+		)
+		await this.options.postStateToWebview()
+		Logger.log(
+			`[SdkController] Pruned tool calls in session ${sessionId}: ${messages.length} -> ${pruned.messages.length} messages`,
+		)
+	}
+
 	private getCurrentMode(): Mode {
 		const m = this.options.stateManager.getGlobalSettingsKey("mode")
 		return m === "plan" ? m : "act"
@@ -331,4 +396,8 @@ export class SdkCompactionCoordinator {
 	private getTargetSessionId(): string | undefined {
 		return this.options.sessions.getActiveSession()?.sessionId ?? this.options.getDisplayedTaskId()
 	}
+}
+
+function failureMessage(operation: CompactionOperation): string {
+	return operation === "prune" ? PRUNE_FAILURE_MESSAGE : COMPACTION_FAILURE_MESSAGE
 }

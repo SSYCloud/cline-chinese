@@ -23,6 +23,7 @@ import {
 	loadMarketplaceCatalog,
 	type MarketplaceActionResult,
 	type MarketplaceEntryInput,
+	parsePluginInstallArgs,
 	resolveSkillsConfigSearchPaths,
 	resolveWorkflowsConfigSearchPaths,
 	SKILLS_CLI_PACKAGE,
@@ -598,8 +599,8 @@ function getOfficialPluginInstallState(
 	entry: MarketplaceInstallInput,
 ): OfficialPluginInstallState {
 	if (entry.type !== "plugin") return "missing";
-	const [source] = entry.install.args ?? [];
-	if (!source) return "missing";
+	const [source, ...flags] = entry.install.args ?? [];
+	if (!source || flags.length > 0) return "missing";
 	const installPath = getOfficialPluginInstallPath(source);
 	if (!installPath || !existsSync(installPath)) return "missing";
 	// A bare directory is not an install: a failed or interrupted install can
@@ -823,11 +824,7 @@ async function installPlugin(
 	entry: MarketplaceInstallInput,
 ): Promise<MarketplaceInstallResult> {
 	const installArgs = entry.install.args ?? [];
-	if (installArgs.length !== 1) {
-		throw new Error(
-			"Plugin marketplace installs currently support exactly one source argument.",
-		);
-	}
+	const installOptions = parsePluginInstallArgs(installArgs);
 	const installState = getOfficialPluginInstallState(entry);
 	if (installState === "installed") {
 		return {
@@ -848,7 +845,7 @@ async function installPlugin(
 	// because the state check just confirmed the directory contains no
 	// loadable plugin module.
 	const result = await installCorePlugin({
-		source: installArgs[0] ?? "",
+		...installOptions,
 		force: installState === "partial",
 	});
 	const warnings = result.mcpSyncFailures.map(

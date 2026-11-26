@@ -3,13 +3,19 @@ import { DEFAULT_TYPESAFE_MODEL } from "@shared/typesafe-models"
 export const JEV_COMPACTION_PLUGIN_NAME = "fast-jev-compaction"
 export const TYPESAFE_BASE_URL = "https://router.shengsuanyun.com/api/v1/decisions"
 const DEFAULT_TEST_DELETE_THRESHOLD = 0.1
+const DEFAULT_COMMENT_DELETE_THRESHOLD = 0.3
 const DEFAULT_CONTEXT_KEEP_THRESHOLD = 0.5
 
 /** Minimal view of the state manager needed to resolve the SystemOne (决策模型) settings. */
 export interface TypesafeSettingsSource {
 	getSecretKey(key: "typesafeApiKey" | "shengSuanYunApiKey"): string | undefined
 	getGlobalSettingsKey(
-		key: "typesafeModel" | "typesafeBaseUrl" | "typesafeTestDeleteThreshold" | "typesafeContextDeleteThreshold",
+		key:
+			| "typesafeModel"
+			| "typesafeBaseUrl"
+			| "typesafeTestDeleteThreshold"
+			| "typesafeCommentDeleteThreshold"
+			| "typesafeContextDeleteThreshold",
 	): string | number | undefined
 }
 
@@ -21,6 +27,8 @@ export interface ResolvedTypesafeConfig {
 	baseUrl: string | undefined
 	/** Tests scoring below this are deleted. 0 disables test pruning. */
 	testDeleteThreshold: number
+	/** Comment blocks scoring below this are deleted. 0 disables comment pruning. */
+	commentDeleteThreshold: number
 	/** Context tool results/calls scoring below this are dropped. */
 	contextDeleteThreshold: number
 }
@@ -43,6 +51,10 @@ export function resolveTypesafeConfig(source: TypesafeSettingsSource): ResolvedT
 		model: model || DEFAULT_TYPESAFE_MODEL,
 		baseUrl: baseUrl || undefined,
 		testDeleteThreshold: clamp01(source.getGlobalSettingsKey("typesafeTestDeleteThreshold"), DEFAULT_TEST_DELETE_THRESHOLD),
+		commentDeleteThreshold: clamp01(
+			source.getGlobalSettingsKey("typesafeCommentDeleteThreshold"),
+			DEFAULT_COMMENT_DELETE_THRESHOLD,
+		),
 		contextDeleteThreshold: clamp01(
 			source.getGlobalSettingsKey("typesafeContextDeleteThreshold"),
 			DEFAULT_CONTEXT_KEEP_THRESHOLD,

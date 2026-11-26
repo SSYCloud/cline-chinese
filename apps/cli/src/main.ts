@@ -306,6 +306,7 @@ export async function runCli(): Promise<void> {
 		)
 		.option("--npm", "将源视为 npm 包")
 		.option("--git", "将源视为 git 仓库")
+		.option("--subdir <path>", "仅安装 git 仓库中的该子目录作为插件")
 		.option("--force", "替换同一源的现有安装")
 		.option("--json", "以 JSON 输出")
 		.option("--cwd <path>", "安装到 <path>/.cline/plugins")
@@ -315,6 +316,7 @@ export async function runCli(): Promise<void> {
 				git?: boolean;
 				force?: boolean;
 				json?: boolean;
+				subdir?: string;
 				cwd?: string;
 			}>();
 			const sourceTypes = [
@@ -330,6 +332,7 @@ export async function runCli(): Promise<void> {
 			ctx.exitCode = await runPluginInstallCommand({
 				source,
 				sourceType: sourceTypes[0],
+				subdir: opts.subdir,
 				cwd: opts.cwd,
 				force: opts.force === true,
 				json: opts.json === true || program.opts().json === true,

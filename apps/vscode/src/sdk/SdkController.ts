@@ -877,6 +877,7 @@ export class Controller {
 			getDisplayedTaskId: () => this.task?.taskId,
 			getWorkspaceRoot: () => this.getWorkspaceRoot(),
 			postStateToWebview: () => this.postStateToWebview(),
+			pruneMessages: () => this.compaction.pruneTask(),
 		})
 		this.compaction = new SdkCompactionCoordinator({
 			stateManager: this.stateManager,

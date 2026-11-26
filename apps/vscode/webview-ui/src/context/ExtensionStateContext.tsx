@@ -338,6 +338,7 @@ export const ExtensionStateContextProvider: React.FC<{
 		typesafeModel: DEFAULT_TYPESAFE_MODEL,
 		typesafeTestDeleteThreshold: 0.1,
 		typesafeContextDeleteThreshold: 0.5,
+		typesafeCommentDeleteThreshold: 0.3,
 		typesafeBaseUrl: "",
 		typesafeApiKeyAvailable: false,
 		webSearchEnabled: false,

@@ -1,6 +1,7 @@
 import { listClaudePluginFunctionCommands, listClaudePluginSlashCommands } from "@cline/core"
 import { EmptyRequest } from "@shared/proto/cline/common"
 import { SlashCommandInfo, SlashCommandsResponse } from "@shared/proto/cline/slash"
+import { NATIVE_COMMANDS } from "@/services/typesafe-compaction/native-commands"
 import { Logger } from "@/shared/services/Logger"
 import { BASE_SLASH_COMMANDS } from "@/shared/slashCommands"
 import { Controller } from ".."
@@ -19,6 +20,17 @@ export async function getAvailableSlashCommands(controller: Controller, _request
 				description: cmd.description,
 				section: "default",
 				cliCompatible: cmd.cliCompatible,
+			}),
+		)
+	}
+
+	for (const cmd of NATIVE_COMMANDS) {
+		commands.push(
+			SlashCommandInfo.create({
+				name: cmd.name,
+				description: cmd.description,
+				section: "plugin",
+				cliCompatible: false,
 			}),
 		)
 	}

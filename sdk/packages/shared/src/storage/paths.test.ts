@@ -555,6 +555,14 @@ describe("Cline plugin discovery boundary", () => {
 		expect(discoverPluginModulePaths(root)).toEqual([first, second]);
 	});
 
+	it("never treats TypeScript declaration files as plugin modules", () => {
+		const root = createTempRoot();
+		writeFile(join(root, "types.d.ts"), "export interface Thing {}");
+		const entryPath = writeFile(join(root, "index.ts"), "export default {};");
+
+		expect(discoverPluginModulePaths(root)).toEqual([entryPath]);
+	});
+
 	it("still honors package.json-declared Cline plugin entries", () => {
 		const root = createTempRoot();
 		const packageDir = join(root, "declared");

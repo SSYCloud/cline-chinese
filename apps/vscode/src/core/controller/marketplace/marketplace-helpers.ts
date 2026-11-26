@@ -20,7 +20,9 @@ import {
 	type MarketplaceActionResult,
 	type MarketplaceEntryInput,
 	type MarketplacePrimitiveType,
+	type PluginInstallOptions,
 	parseMcpInstallArgs,
+	parsePluginInstallArgs,
 	readGlobalSettings,
 	resolvePluginConfigSearchPaths,
 	SKILLS_CLI_PACKAGE,
@@ -439,14 +441,17 @@ function getPluginRepoSource(entry: MarketplaceEntry): string | undefined {
 	return repo && PLAIN_GITHUB_REPO_PATTERN.test(repo) ? repo : undefined
 }
 
-function getPluginInstallSource(entry: MarketplaceEntry, args: string[]): string {
-	const [slug] = args
-	if (!slug) throw new Error("Marketplace plugin install args must start with a plugin source.")
-	return getPluginRepoSource(entry) ?? slug
+function getPluginInstallOptions(entry: MarketplaceEntry, args: string[]): PluginInstallOptions {
+	const parsed = parsePluginInstallArgs(args)
+	const repo = getPluginRepoSource(entry)
+	if (repo && parsed.sourceType !== "git" && parsed.subdir === undefined) {
+		return { source: repo }
+	}
+	return parsed
 }
 
 async function installPluginMarketplaceEntry(entry: MarketplaceEntry, args: string[]): Promise<MarketplaceInstallResult> {
-	const result = await installPlugin({ source: getPluginInstallSource(entry, args) })
+	const result = await installPlugin(getPluginInstallOptions(entry, args))
 	const warnings = result.mcpSyncFailures.map(
 		(failure) => `Failed to sync plugin MCP servers for ${failure.pluginName ?? failure.pluginPath}: ${failure.message}`,
 	)

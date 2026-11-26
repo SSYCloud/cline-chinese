@@ -11,7 +11,7 @@ import {
 	rmSync,
 	statSync,
 } from "node:fs";
-import { cp, mkdir, writeFile } from "node:fs/promises";
+import { cp, mkdir, rename, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import {
 	basename,
@@ -24,6 +24,7 @@ import {
 } from "node:path";
 import { toPosixSeparators } from "@cline/shared";
 import {
+	isAgentPluginDirectory,
 	isClaudePluginDirectory,
 	isPluginModulePath,
 	resolveClineClaudePluginInstallDir,
@@ -48,6 +49,7 @@ import {
 export interface PluginInstallOptions {
 	source: string;
 	sourceType?: PluginInstallSourceType;
+	subdir?: string;
 	cwd?: string;
 	force?: boolean;
 	npmCommand?: string;
@@ -388,6 +390,45 @@ function parseGitSource(
 	};
 }
 
+export interface PluginInstallArgs {
+	source: string;
+	sourceType?: PluginInstallSourceType;
+	subdir?: string;
+}
+
+/**
+ * Parses a marketplace `install.args` list such as
+ * `["https://github.com/o/r", "--git", "--subdir", "plugin/rtk"]`. Unknown
+ * flags throw instead of being dropped, because dropping `--subdir` silently
+ * installs the whole repository.
+ */
+export function parsePluginInstallArgs(args: readonly string[]): PluginInstallArgs {
+	const [source, ...flags] = args;
+	const trimmedSource = source?.trim();
+	if (!trimmedSource || trimmedSource.startsWith("--")) {
+		throw new Error("plugin install args must start with a plugin source.");
+	}
+	const result: PluginInstallArgs = { source: trimmedSource };
+	for (let index = 0; index < flags.length; index++) {
+		const flag = flags[index];
+		if (flag === "--git") {
+			result.sourceType = "git";
+		} else if (flag === "--npm") {
+			result.sourceType = "npm";
+		} else if (flag === "--subdir") {
+			const value = flags[index + 1]?.trim();
+			if (!value || value.startsWith("--")) {
+				throw new Error("--subdir requires a path.");
+			}
+			result.subdir = value;
+			index++;
+		} else {
+			throw new Error(`Unsupported plugin install argument "${flag}".`);
+		}
+	}
+	return result;
+}
+
 export function parsePluginSource(
 	source: string,
 	sourceType?: PluginInstallSourceType,
@@ -509,12 +550,13 @@ function getInstallSourceKey(
 	parsed: ParsedPluginSource,
 	cwd: string,
 	officialPluginsRepo: string,
+	subdir: string | undefined,
 ): string {
 	if (parsed.type === "npm") {
 		return `npm:${parsed.spec}`;
 	}
 	if (parsed.type === "git") {
-		return `git:${parsed.repo}${parsed.ref ? `#${parsed.ref}` : ""}`;
+		return `git:${parsed.repo}${parsed.ref ? `#${parsed.ref}` : ""}${subdir ? `:${subdir}` : ""}`;
 	}
 	if (parsed.type === "remote") {
 		return `remote:${parsed.url}`;
@@ -674,17 +716,47 @@ function removeInstalledHostProvidedSdkDependencies(
 	}
 }
 
+function collectDeclaredPluginEntries(packageRoot: string): string[] {
+	const entries: string[] = [];
+	const stack = [packageRoot];
+	while (stack.length > 0) {
+		const current = stack.pop();
+		if (!current) {
+			continue;
+		}
+		if (current !== packageRoot && isAgentPluginDirectory(current)) {
+			continue;
+		}
+		const declared = getManifestPaths(readPackageManifest(current))
+			.map((entry) => resolve(current, entry))
+			.filter(
+				(entry) =>
+					existsSync(entry) &&
+					statSync(entry).isFile() &&
+					isPluginModulePath(entry),
+			);
+		if (declared.length > 0) {
+			entries.push(...declared);
+			continue;
+		}
+		for (const entry of statSafeReadDir(current)) {
+			if (
+				!entry.isDirectory() ||
+				entry.name === "node_modules" ||
+				entry.name.startsWith(".")
+			) {
+				continue;
+			}
+			stack.push(join(current, entry.name));
+		}
+	}
+	return entries.sort((left, right) => left.localeCompare(right));
+}
+
 function collectPluginEntries(packageRoot: string): string[] {
-	const manifestPaths = getManifestPaths(readPackageManifest(packageRoot))
-		.map((entry) => resolve(packageRoot, entry))
-		.filter(
-			(entry) =>
-				existsSync(entry) &&
-				statSync(entry).isFile() &&
-				isPluginModulePath(entry),
-		);
-	if (manifestPaths.length > 0) {
-		return manifestPaths;
+	const declaredEntries = collectDeclaredPluginEntries(packageRoot);
+	if (declaredEntries.length > 0) {
+		return declaredEntries;
 	}
 	const directEntries = resolvePluginModuleEntries(packageRoot);
 	if (directEntries?.length) {
@@ -817,6 +889,7 @@ async function installPackageDependencies(
 async function installGitPackage(
 	parsed: Extract<ParsedPluginSource, { type: "git" }>,
 	stagingRoot: string,
+	subdir: string | undefined,
 ): Promise<string> {
 	if (parsed.ref?.startsWith("-")) {
 		throw new Error(`Invalid git ref "${parsed.ref}".`);
@@ -844,7 +917,43 @@ async function installGitPackage(
 			cwd: packageRoot,
 		});
 	}
+
+	if (!subdir) {
+		return packageRoot;
+	}
+
+	const sourceRoot = resolveRepoSubdir(packageRoot, subdir);
+	if (!existsSync(sourceRoot) || !statSync(sourceRoot).isDirectory()) {
+		throw new Error(
+			`Subdirectory "${subdir}" was not found in ${parsed.repo}`,
+		);
+	}
+	const subdirRoot = join(stagingRoot, `${PACKAGE_DIRECTORY_NAME}-subdir`);
+	await cp(sourceRoot, subdirRoot, {
+		recursive: true,
+		filter: (sourcePath) => {
+			const name = basename(sourcePath);
+			return name !== ".git" && name !== "node_modules";
+		},
+	});
+	rmSync(packageRoot, { recursive: true, force: true });
+	await rename(subdirRoot, packageRoot);
 	return packageRoot;
+}
+
+function resolveRepoSubdir(repoRoot: string, subdir: string): string {
+	const normalized = subdir.replace(/\\/g, "/").replace(/^\.\/+/, "").replace(/\/+$/, "");
+	const segments = normalized.split("/").filter(Boolean);
+	if (
+		segments.length === 0 ||
+		normalized.startsWith("/") ||
+		/^[A-Za-z]:/.test(normalized) ||
+		segments.includes("..") ||
+		segments.includes(".git")
+	) {
+		throw new Error(`Invalid plugin subdirectory "${subdir}".`);
+	}
+	return join(repoRoot, ...segments);
 }
 
 async function installOfficialPlugin(
@@ -1232,7 +1341,13 @@ export async function installPlugin(
 	const officialPluginsRepo = resolveOfficialPluginsRepo(
 		options.officialPluginsRepo,
 	);
-	const sourceKey = getInstallSourceKey(parsed, cwd, officialPluginsRepo);
+	const subdir = options.subdir?.trim() || undefined;
+	const sourceKey = getInstallSourceKey(
+		parsed,
+		cwd,
+		officialPluginsRepo,
+		subdir,
+	);
 	const installPath = getInstallPath(pluginRoot, parsed, sourceKey);
 	const wrapperPackageName = getWrapperPackageName(parsed, cwd);
 	const stagingParent = join(pluginRoot, INSTALLS_DIRECTORY_NAME, ".tmp");
@@ -1252,7 +1367,7 @@ export async function installPlugin(
 		if (parsed.type === "npm") {
 			packageRoot = await installNpmPackage(parsed, stagingRoot, npmCommand);
 		} else if (parsed.type === "git") {
-			packageRoot = await installGitPackage(parsed, stagingRoot);
+			packageRoot = await installGitPackage(parsed, stagingRoot, subdir);
 		} else if (parsed.type === "official") {
 			packageRoot = await installOfficialPlugin(
 				parsed,

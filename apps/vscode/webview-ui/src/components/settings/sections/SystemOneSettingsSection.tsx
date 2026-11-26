@@ -9,6 +9,7 @@ import ShengSuanYunModelPicker from "../ShengSuanYunModelPicker"
 import { updateSetting } from "../utils/settingsHandlers"
 
 const DEFAULT_TEST_DELETE_THRESHOLD = 0.1
+const DEFAULT_COMMENT_DELETE_THRESHOLD = 0.3
 const DEFAULT_CONTEXT_DELETE_THRESHOLD = 0.5
 const DEFAULT_TYPESAFE_BASE_URL = "https://router.shengsuanyun.com/api/v1/decisions"
 
@@ -157,6 +158,7 @@ const SystemOneSettingsSection = ({ renderSectionHeader }: { renderSectionHeader
 	const {
 		typesafeModel,
 		typesafeTestDeleteThreshold,
+		typesafeCommentDeleteThreshold,
 		typesafeContextDeleteThreshold,
 		typesafeBaseUrl,
 		typesafeCustomModelInfo,
@@ -223,16 +225,25 @@ const SystemOneSettingsSection = ({ renderSectionHeader }: { renderSectionHeader
 					description="评分低于该值的单元测试会被删除，取值范围 0-1，设为 0 关闭测试整理。"
 					fallback={DEFAULT_TEST_DELETE_THRESHOLD}
 					id="typesafe-test-delete-threshold"
-					label="单元测试删除阀值"
+					label="单元测试删除阀值，对应命令 /prune-tests"
 					onCommit={(value) => updateSetting("typesafeTestDeleteThreshold", value)}
 					value={typesafeTestDeleteThreshold}
+				/>
+
+				<ThresholdField
+					description="评分低于该值的注释块会被删除，取值范围 0-1，设为 0 关闭注释整理。"
+					fallback={DEFAULT_COMMENT_DELETE_THRESHOLD}
+					id="typesafe-comment-delete-threshold"
+					label="注释删除阀值，对应命令 /prune-comments"
+					onCommit={(value) => updateSetting("typesafeCommentDeleteThreshold", value)}
+					value={typesafeCommentDeleteThreshold}
 				/>
 
 				<ThresholdField
 					description="评分低于该值的上下文工具调用与结果会在压缩时被删除，取值范围 0-1。"
 					fallback={DEFAULT_CONTEXT_DELETE_THRESHOLD}
 					id="typesafe-context-delete-threshold"
-					label="上下文删除阀值"
+					label="上下文删除阀值，对应命令 /prune-messages"
 					onCommit={(value) => updateSetting("typesafeContextDeleteThreshold", value)}
 					value={typesafeContextDeleteThreshold}
 				/>

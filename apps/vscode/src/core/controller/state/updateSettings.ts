@@ -197,6 +197,10 @@ export async function updateSettings(controller: Controller, request: UpdateSett
 			controller.stateManager.setGlobalState("typesafeContextDeleteThreshold", request.typesafeContextDeleteThreshold)
 		}
 
+		if (request.typesafeCommentDeleteThreshold !== undefined) {
+			controller.stateManager.setGlobalState("typesafeCommentDeleteThreshold", request.typesafeCommentDeleteThreshold)
+		}
+
 		if (request.typesafeCustomModelInfo !== undefined) {
 			controller.stateManager.setGlobalState(
 				"typesafeCustomModelInfo",

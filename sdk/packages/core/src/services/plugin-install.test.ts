@@ -22,6 +22,7 @@ import { loadClaudePlugins } from "../extensions/claude-plugin";
 import {
 	installPlugin,
 	isOfficialPluginSlug,
+	parsePluginInstallArgs,
 	parsePluginSource,
 } from "./plugin-install";
 
@@ -210,6 +211,197 @@ describe("plugin install service", () => {
 		expect(resolvePluginConfigSearchPaths(workspace)[0]).toBe(
 			join(workspace, ".cline", "plugins"),
 		);
+	});
+
+	it("parses marketplace install args into a git source with a subdirectory", () => {
+		expect(
+			parsePluginInstallArgs([
+				"https://github.com/shengsuan/agent-craft",
+				"--git",
+				"--subdir",
+				"plugin/rtk",
+			]),
+		).toEqual({
+			source: "https://github.com/shengsuan/agent-craft",
+			sourceType: "git",
+			subdir: "plugin/rtk",
+		});
+	});
+
+	it("rejects marketplace install args it cannot honor instead of dropping them", () => {
+		expect(() =>
+			parsePluginInstallArgs([
+				"https://github.com/shengsuan/agent-craft",
+				"--subdir",
+			]),
+		).toThrow("--subdir requires a path.");
+		expect(() =>
+			parsePluginInstallArgs(["https://github.com/o/r", "--branch", "main"]),
+		).toThrow('Unsupported plugin install argument "--branch".');
+	});
+
+	it("registers only the plugin modules a git package declares", async () => {
+		const repo = mkdtempSync(join(root, "git-repo-"));
+		await mkdir(join(repo, "plugin", "rtk"), { recursive: true });
+		await mkdir(join(repo, "skills", "inspector"), { recursive: true });
+		await writeFile(
+			join(repo, "package.json"),
+			JSON.stringify({
+				name: "agent-craft",
+				cline: { plugins: [{ paths: ["./plugin/rtk/index.ts"] }] },
+			}),
+			"utf8",
+		);
+		await writeFile(
+			join(repo, "plugin", "rtk", "index.ts"),
+			"export default { name: 'rtk', manifest: { capabilities: ['tools'] } };",
+			"utf8",
+		);
+		await writeFile(
+			join(repo, "plugin", "rtk", "install-rtk.ts"),
+			"console.log('postinstall');",
+			"utf8",
+		);
+		await writeFile(
+			join(repo, "skills", "inspector", "index.d.ts"),
+			"export interface Inspector {}",
+			"utf8",
+		);
+		runGitCommand(repo, ["init"]);
+		runGitCommand(repo, ["config", "user.email", "test@example.com"]);
+		runGitCommand(repo, ["config", "user.name", "Cline Test"]);
+		runGitCommand(repo, ["add", "."]);
+		runGitCommand(repo, ["commit", "-m", "seed"]);
+		await mkdir(home, { recursive: true });
+		runGitCommand(home, [
+			"config",
+			"--global",
+			`url.${repo}.insteadOf`,
+			"https://example.test/acme/agent-craft",
+		]);
+
+		const result = await installPlugin({
+			source: "https://example.test/acme/agent-craft",
+			sourceType: "git",
+			cwd: workspace,
+		});
+
+		expect(result.entryPaths).toHaveLength(1);
+		expect(result.entryPaths[0]).toMatch(/[\\/]plugin[\\/]rtk[\\/]index\.ts$/);
+		expect(readFileSync(result.entryPaths[0] ?? "", "utf8")).toContain("'rtk'");
+	});
+
+	it("installs only the requested subdirectory of a git repository", async () => {
+		const repo = mkdtempSync(join(root, "git-repo-"));
+		await mkdir(join(repo, "plugin", "rtk"), { recursive: true });
+		await mkdir(join(repo, "skills", "other"), { recursive: true });
+		await writeFile(
+			join(repo, "plugin", "rtk", "index.ts"),
+			"export default { name: 'rtk', manifest: { capabilities: ['tools'] } };",
+			"utf8",
+		);
+		await writeFile(
+			join(repo, "skills", "other", "index.ts"),
+			"export default { name: 'other', manifest: { capabilities: ['tools'] } };",
+			"utf8",
+		);
+		runGitCommand(repo, ["init"]);
+		runGitCommand(repo, ["config", "user.email", "test@example.com"]);
+		runGitCommand(repo, ["config", "user.name", "Cline Test"]);
+		runGitCommand(repo, ["add", "."]);
+		runGitCommand(repo, ["commit", "-m", "seed"]);
+		await mkdir(home, { recursive: true });
+		runGitCommand(home, [
+			"config",
+			"--global",
+			`url.${repo}.insteadOf`,
+			"https://example.test/acme/plugins",
+		]);
+
+		const result = await installPlugin({
+			source: "https://example.test/acme/plugins",
+			sourceType: "git",
+			subdir: "plugin/rtk",
+			cwd: workspace,
+		});
+
+		expect(result.entryPaths).toHaveLength(1);
+		expect(readFileSync(result.entryPaths[0] ?? "", "utf8")).toContain("'rtk'");
+		expect(existsSync(join(result.installPath, "package", "skills"))).toBe(
+			false,
+		);
+		expect(existsSync(join(result.installPath, "package", ".git"))).toBe(false);
+	});
+
+	it("rejects a git subdirectory that does not exist in the repository", async () => {
+		const repo = mkdtempSync(join(root, "git-repo-"));
+		await writeFile(join(repo, "index.ts"), "export default {};", "utf8");
+		runGitCommand(repo, ["init"]);
+		runGitCommand(repo, ["config", "user.email", "test@example.com"]);
+		runGitCommand(repo, ["config", "user.name", "Cline Test"]);
+		runGitCommand(repo, ["add", "."]);
+		runGitCommand(repo, ["commit", "-m", "seed"]);
+		await mkdir(home, { recursive: true });
+		runGitCommand(home, [
+			"config",
+			"--global",
+			`url.${repo}.insteadOf`,
+			"https://example.test/acme/plugins",
+		]);
+
+		await expect(
+			installPlugin({
+				source: "https://example.test/acme/plugins",
+				sourceType: "git",
+				subdir: "plugin/missing",
+				cwd: workspace,
+			}),
+		).rejects.toThrow('Subdirectory "plugin/missing" was not found');
+	});
+
+	it("installs two subdirectories of one git repository side by side", async () => {
+		const repo = mkdtempSync(join(root, "git-repo-"));
+		await mkdir(join(repo, "plugin", "rtk"), { recursive: true });
+		await mkdir(join(repo, "plugin", "other"), { recursive: true });
+		await writeFile(
+			join(repo, "plugin", "rtk", "index.ts"),
+			"export default { name: 'rtk', manifest: { capabilities: ['tools'] } };",
+			"utf8",
+		);
+		await writeFile(
+			join(repo, "plugin", "other", "index.ts"),
+			"export default { name: 'other', manifest: { capabilities: ['tools'] } };",
+			"utf8",
+		);
+		runGitCommand(repo, ["init"]);
+		runGitCommand(repo, ["config", "user.email", "test@example.com"]);
+		runGitCommand(repo, ["config", "user.name", "Cline Test"]);
+		runGitCommand(repo, ["add", "."]);
+		runGitCommand(repo, ["commit", "-m", "seed"]);
+		await mkdir(home, { recursive: true });
+		runGitCommand(home, [
+			"config",
+			"--global",
+			`url.${repo}.insteadOf`,
+			"https://example.test/acme/multi",
+		]);
+
+		const rtk = await installPlugin({
+			source: "https://example.test/acme/multi",
+			sourceType: "git",
+			subdir: "plugin/rtk",
+			cwd: workspace,
+		});
+		const other = await installPlugin({
+			source: "https://example.test/acme/multi",
+			sourceType: "git",
+			subdir: "plugin/other",
+			cwd: workspace,
+		});
+
+		expect(other.installPath).not.toBe(rtk.installPath);
+		expect(readFileSync(rtk.entryPaths[0] ?? "", "utf8")).toContain("'rtk'");
+		expect(readFileSync(other.entryPaths[0] ?? "", "utf8")).toContain("'other'");
 	});
 
 	it("syncs MCP servers declared by installed plugins", async () => {

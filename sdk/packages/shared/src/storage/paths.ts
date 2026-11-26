@@ -715,6 +715,9 @@ interface PluginPackageManifest {
 }
 
 export function isPluginModulePath(path: string): boolean {
+	if (path.endsWith(".d.ts")) {
+		return false;
+	}
 	const dot = path.lastIndexOf(".");
 	if (dot === -1) {
 		return false;

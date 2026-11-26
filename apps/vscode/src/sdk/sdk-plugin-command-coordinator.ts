@@ -2,6 +2,8 @@ import { type AgentExtensionCommand, listClaudePluginFunctionCommands } from "@c
 import type { ClineMessage } from "@shared/ExtensionMessage"
 import type { StateManager } from "@/core/storage/StateManager"
 import { buildJevPluginOptions, JEV_COMPACTION_PLUGIN_NAME, resolveTypesafeConfig } from "@/services/typesafe-compaction/config"
+import { createJevAsker } from "@/services/typesafe-compaction/jev-asker"
+import { isNativeCommandName, runNativeCommand } from "@/services/typesafe-compaction/native-commands"
 import { Logger } from "@/shared/services/Logger"
 import type { SdkMessageCoordinator } from "./sdk-message-coordinator"
 import type { SdkSessionLifecycle } from "./sdk-session-lifecycle"
@@ -13,12 +15,13 @@ export interface SdkPluginCommandCoordinatorOptions {
 	getDisplayedTaskId: () => string | undefined
 	getWorkspaceRoot: () => Promise<string>
 	postStateToWebview: () => Promise<void>
+	pruneMessages: () => Promise<void>
 }
 
 /**
- * Runs slash commands that Claude Code plugins register from function-hook
- * modules (for example fast-jev-compaction's `/prune-tests`). They execute
- * plugin code and report back in the chat; they are never sent to the model.
+ * Runs the slash commands that the Jev compaction tools provide natively, plus
+ * those that Claude Code plugins register from function-hook modules. Both
+ * execute locally and report back in the chat; they are never sent to the model.
  */
 export class SdkPluginCommandCoordinator {
 	private readonly inFlight = new Set<string>()
@@ -36,6 +39,15 @@ export class SdkPluginCommandCoordinator {
 		}
 		this.inFlight.add(name)
 		try {
+			if (isNativeCommandName(name)) {
+				this.emitInfo(`正在执行 /${name}…`)
+				await this.options.postStateToWebview()
+				const reply = await runNativeCommand(name, args, this.nativeDeps())
+				if (reply !== undefined) {
+					this.emitInfo(reply.trim() || `/${name} 已完成。`)
+				}
+				return
+			}
 			const command = await this.findCommand(name)
 			if (!command?.handler) {
 				this.emitInfo(`未找到插件命令 /${name}。请确认插件已安装并重启会话。`)
@@ -52,6 +64,15 @@ export class SdkPluginCommandCoordinator {
 		} finally {
 			this.inFlight.delete(name)
 			await this.options.postStateToWebview()
+		}
+	}
+
+	private nativeDeps() {
+		return {
+			workspaceRoot: () => this.options.getWorkspaceRoot(),
+			config: () => resolveTypesafeConfig(this.options.stateManager),
+			asker: () => createJevAsker(resolveTypesafeConfig(this.options.stateManager)),
+			pruneMessages: () => this.options.pruneMessages(),
 		}
 	}
 

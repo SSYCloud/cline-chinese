@@ -47,6 +47,7 @@ export async function getStateToPostToWebview(controller: {
 	const typesafeModel = stateManager.getGlobalSettingsKey("typesafeModel")
 	const typesafeTestDeleteThreshold = stateManager.getGlobalSettingsKey("typesafeTestDeleteThreshold")
 	const typesafeContextDeleteThreshold = stateManager.getGlobalSettingsKey("typesafeContextDeleteThreshold")
+	const typesafeCommentDeleteThreshold = stateManager.getGlobalSettingsKey("typesafeCommentDeleteThreshold")
 	const typesafeBaseUrl = stateManager.getGlobalSettingsKey("typesafeBaseUrl")
 	const typesafeCustomModelInfo = stateManager.getGlobalSettingsKey("typesafeCustomModelInfo")
 	const typesafeApiKeyAvailable = !!stateManager.getSecretKey("typesafeApiKey")
@@ -140,6 +141,7 @@ export async function getStateToPostToWebview(controller: {
 		typesafeModel,
 		typesafeTestDeleteThreshold,
 		typesafeContextDeleteThreshold,
+		typesafeCommentDeleteThreshold,
 		typesafeBaseUrl,
 		typesafeCustomModelInfo,
 		typesafeApiKeyAvailable,
