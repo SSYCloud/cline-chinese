@@ -45,11 +45,6 @@ const AboutSection = ({ version, extensionVariant, renderSectionHeader }: AboutS
 						<VSCodeLink href="https://github.com/SSYCloud/cline-chinese">GitHub</VSCodeLink>
 						{" • "}
 						<VSCodeLink href="https://github.com/SSYCloud/cline-chinese/issues"> Issues</VSCodeLink>
-						{" • "}
-						<VSCodeLink href="https://github.com/SSYCloud/cline-chinese/discussions/categories/feature-requests?discussions_q=is%3Aopen+category%3A%22Feature+Requests%22+sort%3Atop">
-							{" "}
-							功能请求
-						</VSCodeLink>
 					</p>
 
 					<h3 className="text-md font-semibold">资源</h3>
