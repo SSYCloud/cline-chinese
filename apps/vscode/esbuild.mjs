@@ -197,7 +197,7 @@ const extensionConfig = {
 	plugins: [aliasResolverPlugin, thirdPartyNoticesPlugin, esbuildProblemMatcherPlugin],
 	entryPoints: ["src/extension.ts"],
 	outfile: `${destDir}/extension.js`,
-	external: ["vscode"],
+	external: ["vscode", "@napi-rs/canvas"],
 	metafile: true,
 }
 

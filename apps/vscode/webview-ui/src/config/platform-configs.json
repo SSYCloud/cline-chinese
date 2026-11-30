@@ -4,15 +4,13 @@
 		"showNavbar": false,
 		"postMessageHandler": "vscode",
 		"togglePlanActKeys": "Meta+Shift+a",
-		"supportsTerminalMentions": true,
-		"supportsThirdPartyNotices": true
+		"supportsTerminalMentions": true
 	},
 	"standalone": {
 		"messageEncoding": "json",
 		"showNavbar": true,
 		"postMessageHandler": "standalone",
 		"togglePlanActKeys": "Meta+Shift+p",
-		"supportsTerminalMentions": false,
-		"supportsThirdPartyNotices": false
+		"supportsTerminalMentions": false
 	}
 }

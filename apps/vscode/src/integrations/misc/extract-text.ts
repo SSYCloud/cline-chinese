@@ -5,8 +5,7 @@ import { isBinaryFile } from "isbinaryfile"
 import * as chardet from "jschardet"
 import mammoth from "mammoth"
 import * as path from "path"
-// @ts-expect-error-next-line
-import pdf from "pdf-parse/lib/pdf-parse"
+import { getDocument } from "pdfjs-dist/legacy/build/pdf.mjs"
 import { truncateContent } from "@/shared/content-limits"
 import { Logger } from "@/shared/services/Logger"
 import { sanitizeNotebookForLLM } from "./notebook-utils"
@@ -77,9 +76,20 @@ async function callTextExtractionFunctions(filePath: string): Promise<string> {
 }
 
 async function extractTextFromPDF(filePath: string): Promise<string> {
-	const dataBuffer = await fs.readFile(filePath)
-	const data = await pdf(dataBuffer)
-	return data.text
+	const data = new Uint8Array(await fs.readFile(filePath))
+	const loadingTask = getDocument({ data, disableFontFace: true, verbosity: 0 })
+	try {
+		const doc = await loadingTask.promise
+		const pages: string[] = []
+		for (let pageNumber = 1; pageNumber <= doc.numPages; pageNumber++) {
+			const page = await doc.getPage(pageNumber)
+			const content = await page.getTextContent()
+			pages.push(content.items.map((item) => ("str" in item ? item.str : "")).join(" "))
+		}
+		return pages.join("\n")
+	} finally {
+		await loadingTask.destroy()
+	}
 }
 
 async function extractTextFromDOCX(filePath: string): Promise<string> {
