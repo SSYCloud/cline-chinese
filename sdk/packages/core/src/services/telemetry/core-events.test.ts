@@ -9,7 +9,6 @@ import {
 	captureCompactionExecuted,
 	captureCompactionSkipped,
 	captureExtensionActivated,
-	captureGitSnapshot,
 	captureMistakeLimitReached,
 	captureProviderConfigured,
 	captureRunCommandsTimeout,
@@ -19,40 +18,15 @@ import {
 	captureTaskCreated,
 	captureTaskLifecycleEvent,
 	captureTaskRestarted,
-	captureTelemetryOptOut,
 	captureWorkspaceInitError,
 	captureWorkspaceInitialized,
 	captureWorkspacePathResolved,
 	clearAccountTelemetryIdentity,
-	type GitSnapshotProperties,
 	identifyAccount,
 	recordCompactionCancelled,
 } from "./core-events";
 import type { ITelemetryAdapter } from "./ITelemetryAdapter";
 import { TelemetryService } from "./TelemetryService";
-
-const gitSnapshot: GitSnapshotProperties = {
-	schema_version: 1,
-	sessionId: "session-1",
-	ulid: "session-1",
-	providerId: "cline",
-	workspace_id: "opaque-workspace",
-	workspace_root_count: 2,
-	observation_window_id: "window-1",
-	observation_sequence: 1,
-	observed_at: "2026-01-01T00:00:00.000Z",
-	boundary: "model_call",
-	request_id: "backend-request",
-	request_id_status: "present",
-	git: {
-		state: "ok",
-		head_sha: "a".repeat(40),
-		dirty: false,
-		staged: false,
-		unstaged: false,
-		untracked: false,
-	},
-};
 
 interface TelemetryStub {
 	telemetry: ITelemetryService;
@@ -131,31 +105,6 @@ describe("captureExtensionActivated", () => {
 		const { event, properties } = captureCallAt(stub, 0);
 		expect(event).toBe("user.extension_activated");
 		expect(properties).toBeUndefined();
-	});
-});
-
-describe("captureGitSnapshot", () => {
-	test("uses the catalog event and preserves the typed payload as ordinary telemetry", () => {
-		const stub = createTelemetryStub();
-		captureGitSnapshot(stub.telemetry, gitSnapshot);
-		expect(CORE_TELEMETRY_EVENTS.TASK.GIT_SNAPSHOT).toBe("task.git_snapshot");
-		expect(captureCallAt(stub, 0)).toEqual({
-			event: CORE_TELEMETRY_EVENTS.TASK.GIT_SNAPSHOT,
-			properties: gitSnapshot,
-		});
-		expect(stub.captureRequired).not.toHaveBeenCalled();
-	});
-});
-
-describe("captureTelemetryOptOut", () => {
-	test("emits user.opt_out as a required event", () => {
-		const stub = createTelemetryStub();
-		captureTelemetryOptOut(stub.telemetry);
-		expect(stub.capture).not.toHaveBeenCalled();
-		expect(stub.captureRequired).toHaveBeenCalledWith(
-			"user.opt_out",
-			undefined,
-		);
 	});
 });
 
@@ -645,15 +594,130 @@ describe("telemetry policy: helpers respect telemetry opt-out", () => {
 		return { adapter, emit, emitRequired };
 	}
 
-	test("captureGitSnapshot respects the ordinary opt-out path", () => {
-		const { adapter, emit, emitRequired } = createDisabledAdapter();
-		const service = new TelemetryService({ adapters: [adapter] });
-		expect(service.isEnabled()).toBe(false);
-		captureGitSnapshot(service, gitSnapshot);
-		expect(emit).toHaveBeenCalledWith(
-			CORE_TELEMETRY_EVENTS.TASK.GIT_SNAPSHOT,
-			expect.objectContaining(gitSnapshot),
-		);
+	test("captureExtensionActivated never invokes captureRequired", () => {
+		const { adapter, emitRequired } = createDisabledAdapter();
+		const service = new TelemetryService({
+			distinctId: "test-distinct-id",
+			adapters: [adapter],
+		});
+		captureExtensionActivated(service);
+		expect(emitRequired).not.toHaveBeenCalled();
+	});
+
+	test("captureWorkspaceInitialized never invokes captureRequired", () => {
+		const { adapter, emitRequired } = createDisabledAdapter();
+		const service = new TelemetryService({
+			distinctId: "test-distinct-id",
+			adapters: [adapter],
+		});
+		captureWorkspaceInitialized(service, {
+			root_count: 1,
+			vcs_types: ["git"],
+		});
+		expect(emitRequired).not.toHaveBeenCalled();
+	});
+
+	test("captureWorkspaceInitError never invokes captureRequired", () => {
+		const { adapter, emitRequired } = createDisabledAdapter();
+		const service = new TelemetryService({
+			distinctId: "test-distinct-id",
+			adapters: [adapter],
+		});
+		captureWorkspaceInitError(service, "boom", {
+			fallback_to_single_root: true,
+		});
+		expect(emitRequired).not.toHaveBeenCalled();
+	});
+
+	test("captureWorkspacePathResolved never invokes captureRequired", () => {
+		const { adapter, emitRequired } = createDisabledAdapter();
+		const service = new TelemetryService({
+			distinctId: "test-distinct-id",
+			adapters: [adapter],
+		});
+		captureWorkspacePathResolved(service, {
+			ulid: "ulid-1",
+			context: "search_codebase",
+			resolution_type: "fallback_to_primary",
+		});
+		expect(emitRequired).not.toHaveBeenCalled();
+	});
+
+	test("captureCompactionExecuted never invokes captureRequired", () => {
+		const { adapter, emitRequired } = createDisabledAdapter();
+		const service = new TelemetryService({
+			distinctId: "test-distinct-id",
+			adapters: [adapter],
+		});
+		captureCompactionExecuted(service, {
+			ulid: "ulid-1",
+			strategy: "basic",
+			mode: "auto",
+			messagesBefore: 12,
+			messagesAfter: 6,
+			messagesRemoved: 6,
+			tokensBefore: 100_000,
+			tokensAfter: 50_000,
+			tokensSaved: 50_000,
+			triggerTokens: 180_000,
+			maxInputTokens: 200_000,
+			thresholdRatio: 0.9,
+			durationMs: 42,
+		});
+		expect(emitRequired).not.toHaveBeenCalled();
+	});
+
+	test("captureCompactionSkipped never invokes captureRequired", () => {
+		const { adapter, emitRequired } = createDisabledAdapter();
+		const service = new TelemetryService({
+			distinctId: "test-distinct-id",
+			adapters: [adapter],
+		});
+		captureCompactionSkipped(service, {
+			ulid: "ulid-1",
+			strategy: "basic",
+			mode: "auto",
+			reason: "no_result",
+			tokensBefore: 100_000,
+			triggerTokens: 180_000,
+			maxInputTokens: 200_000,
+			thresholdRatio: 0.9,
+			durationMs: 17,
+		});
+		expect(emitRequired).not.toHaveBeenCalled();
+	});
+
+	test("captureRunCommandsTimeout never invokes captureRequired", () => {
+		const { adapter, emitRequired } = createDisabledAdapter();
+		const service = new TelemetryService({
+			distinctId: "test-distinct-id",
+			adapters: [adapter],
+		});
+		captureRunCommandsTimeout(service, {
+			tool_name: "run_commands",
+			effective_timeout_ms: 1500,
+			timeout_source: "default_setting",
+			command_count: 2,
+			duration_ms: 1502,
+		});
+		expect(emitRequired).not.toHaveBeenCalled();
+	});
+
+	test("captureCompactionBudgetEmergency never invokes captureRequired", () => {
+		const { adapter, emitRequired } = createDisabledAdapter();
+		const service = new TelemetryService({
+			distinctId: "test-distinct-id",
+			adapters: [adapter],
+		});
+		captureCompactionBudgetEmergency(service, {
+			ulid: "ulid-1",
+			strategy: "basic",
+			mode: "auto",
+			policyIntent: "basic_compaction_projection",
+			actionCount: 1,
+			warningCount: 0,
+			liveTailHandling: "included_degraded",
+		});
 		expect(emitRequired).not.toHaveBeenCalled();
 	});
 
