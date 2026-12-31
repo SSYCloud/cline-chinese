@@ -21,6 +21,8 @@ const mocks = vi.hoisted(() => ({
 	getPersonalProjects: vi.fn(),
 	getEnterpriseAccounts: vi.fn(),
 	userInfo: undefined as { uid: string; displayName: string; email: string; balance: number } | undefined,
+	cogFoundryUserInfo: undefined as { uid: string; displayName: string } | undefined,
+	shengSuanYunLogoutClicked: vi.fn(),
 	setUserInfo: vi.fn(),
 }))
 
@@ -30,6 +32,7 @@ vi.mock("@/context/ExtensionStateContext", () => ({
 		environment: "production",
 		cloudSessionsEnabled: false,
 		userInfo: mocks.userInfo,
+		cogFoundryUserInfo: mocks.cogFoundryUserInfo,
 		setUserInfo: mocks.setUserInfo,
 	}),
 }))
@@ -48,6 +51,7 @@ vi.mock("@/services/grpc-client", () => ({
 		accountLoginClicked: mocks.accountLoginClicked,
 		shengSuanYunLoginClicked: mocks.shengSuanYunLoginClicked,
 		shengSuanYunUserData: mocks.shengSuanYunUserData,
+		shengSuanYunLogoutClicked: mocks.shengSuanYunLogoutClicked,
 		getPersonalProjects: mocks.getPersonalProjects,
 		getEnterpriseAccounts: mocks.getEnterpriseAccounts,
 	},
@@ -106,6 +110,7 @@ describe("AccountView organization switch", () => {
 	beforeEach(() => {
 		vi.clearAllMocks()
 		mocks.userInfo = undefined
+		mocks.cogFoundryUserInfo = undefined
 		mocks.getUserCredits.mockResolvedValue({ balance: { currentBalance: 1 }, usageTransactions: [], paymentTransactions: [] })
 		mocks.getOrganizationCredits.mockResolvedValue({ balance: { currentBalance: 2 }, usageTransactions: [] })
 		mocks.getUserOrganizations.mockResolvedValue({ organizations: [organization] })
@@ -240,6 +245,7 @@ describe("AccountView account type switcher", () => {
 	beforeEach(() => {
 		vi.clearAllMocks()
 		mocks.userInfo = undefined
+		mocks.cogFoundryUserInfo = undefined
 		mocks.getUserCredits.mockResolvedValue({ balance: { currentBalance: 1 }, usageTransactions: [], paymentTransactions: [] })
 		mocks.getOrganizationCredits.mockResolvedValue({ balance: { currentBalance: 2 }, usageTransactions: [] })
 		mocks.getUserOrganizations.mockResolvedValue({ organizations: [organization] })
@@ -312,6 +318,37 @@ describe("AccountView account type switcher", () => {
 
 		const options = Array.from(screen.getByLabelText("Account type").querySelectorAll("option")).map((o) => o.textContent)
 
-		expect(options).toEqual(["Cline", "胜算云（未登录）"])
+		expect(options).toEqual(["Cline", "胜算云（未登录）", "CogFoundry（未登录）"])
+	})
+
+	it("starts CogFoundry authorization without using the existing Shengsuanyun session", async () => {
+		mocks.userInfo = ssyUser
+		renderSwitcher()
+		await screen.findByRole("heading", { name: user.displayName })
+		mocks.shengSuanYunUserData.mockClear()
+		fireEvent.change(screen.getByLabelText("Account type"), { target: { value: "cogfoundry" } })
+		expect(mocks.shengSuanYunLoginClicked).toHaveBeenCalledWith({ cogFoundry: true })
+		expect(await screen.findByRole("button", { name: "登录 CogFoundry" })).toBeInTheDocument()
+		expect(mocks.shengSuanYunUserData).not.toHaveBeenCalled()
+	})
+
+	it("loads and signs out only the selected router account", async () => {
+		mocks.cogFoundryUserInfo = { uid: "cog-1", displayName: "Cog User" }
+		mocks.userInfo = ssyUser
+		mocks.shengSuanYunLogoutClicked.mockResolvedValue({})
+		renderSwitcher()
+		await screen.findByRole("heading", { name: user.displayName })
+		mocks.shengSuanYunUserData.mockClear()
+		fireEvent.change(screen.getByLabelText("Account type"), { target: { value: "cogfoundry" } })
+		await screen.findByRole("heading", { name: "Cog User" })
+		expect(mocks.shengSuanYunLoginClicked).not.toHaveBeenCalled()
+		expect(mocks.shengSuanYunUserData).toHaveBeenCalledWith({ cogFoundry: true })
+		expect(mocks.getEnterpriseAccounts).toHaveBeenCalledWith({ cogFoundry: true })
+		expect(mocks.getPersonalProjects).toHaveBeenCalledWith({ cogFoundry: true })
+		fireEvent.click(screen.getByText("退出登录"))
+		expect(mocks.shengSuanYunLogoutClicked).toHaveBeenCalledWith({ cogFoundry: true })
+		fireEvent.change(screen.getByLabelText("Account type"), { target: { value: "ssy" } })
+		await screen.findByRole("heading", { name: ssyUser.displayName })
+		expect(mocks.shengSuanYunUserData).toHaveBeenLastCalledWith({ cogFoundry: false })
 	})
 })

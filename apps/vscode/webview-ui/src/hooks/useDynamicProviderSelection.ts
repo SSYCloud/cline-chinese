@@ -65,6 +65,8 @@ export function useDynamicProviderSelection(
 				return resolve(fields.vercelAiGatewayModelId, fields.vercelAiGatewayModelInfo)
 			case "shengsuanyun":
 				return resolve(fields.shengSuanYunModelId, fields.shengSuanYunModelInfo)
+			case "cogfoundry":
+				return resolve(fields.cogFoundryModelId, fields.cogFoundryModelInfo)
 			case "openai":
 				return resolve(fields.openAiModelId, fields.openAiModelInfo)
 			case "requesty":

@@ -111,6 +111,7 @@ export interface ExtensionState {
 	foregroundCommandRunning?: boolean
 	lastCompletedCommandTs?: number
 	userInfo?: UserInfo
+	cogFoundryUserInfo?: UserInfo
 	/** Whether the existing ShengSuanYun API key can authenticate LoomLoom. Never send the key to the webview. */
 	loomLoomCredentialAvailable?: boolean
 	/** The ShengSuanYun interactive login token is present; distinct from an API key configured for models. */

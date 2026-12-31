@@ -175,6 +175,11 @@ export function validateApiConfiguration(currentMode: Mode, apiConfiguration?: A
 					return tips
 				}
 				break
+			case "cogfoundry":
+				if (!apiConfiguration.cogFoundryApiKey) {
+					return tips
+				}
+				break
 		}
 	}
 	return undefined

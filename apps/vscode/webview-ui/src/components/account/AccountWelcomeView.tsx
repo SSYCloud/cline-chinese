@@ -7,6 +7,7 @@ import { useSignIn as useShengSuanYunSignIn } from "@/context/ShengSuanYunAuthCo
 export const AccountWelcomeView = () => {
 	const { isLoginLoading: isClineLoginLoading, authStatusMessage, handleSignIn: handleClineSignIn } = useClineSignIn()
 	const { isLoginLoading: isShengSuanYunLoginLoading, handleSignIn: handleShengSuanYunSignIn } = useShengSuanYunSignIn()
+	const cogFoundry = useShengSuanYunSignIn("cogfoundry")
 
 	return (
 		<div className="flex flex-col items-center gap-2.5">
@@ -23,6 +24,14 @@ export const AccountWelcomeView = () => {
 						<span className="codicon codicon-refresh" />
 					</span>
 				)}
+			</VSCodeButton>
+
+			<VSCodeButton
+				appearance="secondary"
+				className="w-full mb-4"
+				disabled={cogFoundry.isLoginLoading}
+				onClick={cogFoundry.handleSignIn}>
+				登录 CogFoundry
 			</VSCodeButton>
 
 			<p className="w-full mb-4 text-foreground/75 text-center cursor-pointer" onClick={handleClineSignIn}>

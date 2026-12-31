@@ -34,6 +34,7 @@ const ProviderKeyMap: Partial<Record<ApiProvider, string>> = {
 	nousResearch: "NousResearchModelId",
 	"vercel-ai-gateway": "VercelAiGatewayModelId",
 	shengsuanyun: "ShengSuanYunModelId",
+	cogfoundry: "CogFoundryModelId",
 } as const
 
 /**

@@ -1,5 +1,5 @@
 import type { EAccount } from "@shared/proto/cline/account"
-import { EmptyRequest, StringRequest } from "@shared/proto/cline/common"
+import { type RouterProvider, routerAccounts } from "@shared/routerAccounts"
 import { Mode } from "@shared/storage/types"
 import { VSCodeButton } from "@vscode/webview-ui-toolkit/react"
 import { useEffect, useMemo, useState } from "react"
@@ -11,19 +11,20 @@ import ShengSuanYunModelPicker from "../ShengSuanYunModelPicker"
 import { useApiConfigurationHandlers } from "../utils/useApiConfigurationHandlers"
 
 interface ShengSuanYunProviderProps {
+	provider: RouterProvider
 	showModelOptions: boolean
 	isPopup?: boolean
 	currentMode: Mode
 	initialModelTab?: "recommended" | "free"
 }
 
-const LoginBtn = () => {
-	const { isLoginLoading, handleSignIn } = useShengSuanYunSignIn()
+const LoginBtn = ({ provider }: { provider: RouterProvider }) => {
+	const { isLoginLoading, handleSignIn } = useShengSuanYunSignIn(provider)
 
 	return (
 		<div className="mt-2 flex flex-col items-center gap-2">
 			<VSCodeButton appearance="primary" className="w-full" disabled={isLoginLoading} onClick={handleSignIn}>
-				登录胜算云
+				{provider === "cogfoundry" ? "登录 CogFoundry" : "登录胜算云"}
 				{isLoginLoading && (
 					<span className="ml-1 animate-spin">
 						<span className="codicon codicon-refresh" />
@@ -64,8 +65,17 @@ const toEnterpriseApiKeyOptions = (accounts: EAccount[]): ApiKeyFieldOption[] =>
 	return options
 }
 
-export const ShengSuanYunProvider = ({ showModelOptions, isPopup, currentMode, initialModelTab }: ShengSuanYunProviderProps) => {
-	const { apiConfiguration, userInfo } = useExtensionState()
+export const ShengSuanYunProvider = ({
+	provider,
+	showModelOptions,
+	isPopup,
+	currentMode,
+	initialModelTab,
+}: ShengSuanYunProviderProps) => {
+	const state = useExtensionState()
+	const account = routerAccounts[provider]
+	const cogFoundry = provider === "cogfoundry"
+	const uid = state[account.user]?.uid
 	const { handleFieldChange } = useApiConfigurationHandlers()
 
 	const [enterpriseAccounts, setEnterpriseAccounts] = useState<EAccount[]>([])
@@ -73,8 +83,8 @@ export const ShengSuanYunProvider = ({ showModelOptions, isPopup, currentMode, i
 	const [isSwitchingKey, setIsSwitchingKey] = useState(false)
 	const [keysError, setKeysError] = useState<string | null>(null)
 
-	const currentApiKey = apiConfiguration?.shengSuanYunApiKey || ""
-	const isLoggedIn = !!userInfo?.uid
+	const currentApiKey = state.apiConfiguration?.[account.apiKey] || ""
+	const isLoggedIn = !!uid
 
 	useEffect(() => {
 		if (!isLoggedIn) {
@@ -85,7 +95,7 @@ export const ShengSuanYunProvider = ({ showModelOptions, isPopup, currentMode, i
 		let cancelled = false
 		setIsLoadingKeys(true)
 		setKeysError(null)
-		AccountServiceClient.getEnterpriseAccounts(EmptyRequest.create())
+		AccountServiceClient.getEnterpriseAccounts({ cogFoundry })
 			.then((res) => {
 				if (!cancelled) {
 					setEnterpriseAccounts(res.accounts)
@@ -105,7 +115,7 @@ export const ShengSuanYunProvider = ({ showModelOptions, isPopup, currentMode, i
 		return () => {
 			cancelled = true
 		}
-	}, [isLoggedIn])
+	}, [isLoggedIn, uid, cogFoundry])
 
 	const enterpriseKeyOptions = useMemo(() => toEnterpriseApiKeyOptions(enterpriseAccounts), [enterpriseAccounts])
 
@@ -126,7 +136,7 @@ export const ShengSuanYunProvider = ({ showModelOptions, isPopup, currentMode, i
 		setIsSwitchingKey(true)
 		setKeysError(null)
 		try {
-			await AccountServiceClient.switchShengSuanYunApiKey(StringRequest.create({ value }))
+			await AccountServiceClient.switchShengSuanYunApiKey({ value, cogFoundry })
 		} catch (error) {
 			console.error("Failed to switch ShengSuanYun API key:", error)
 			setKeysError(`切换 API Key 失败：${error instanceof Error ? error.message : String(error)}`)
@@ -161,13 +171,18 @@ export const ShengSuanYunProvider = ({ showModelOptions, isPopup, currentMode, i
 			<ApiKeyField
 				initialValue={currentApiKey}
 				keyOptions={keyOptions}
-				loginBtn={userInfo?.uid ? undefined : <LoginBtn />}
-				onChange={(value) => handleFieldChange("shengSuanYunApiKey", value)}
-				providerName="胜算云"
-				signupUrl="https://console.shengsuanyun.com/user/keys/?from=cline-chinese"
+				onChange={(value) => handleFieldChange(account.apiKey, value)}
+				providerName={account.name}
+				signupUrl={account.keysUrl}
 			/>
+			{!isLoggedIn && !currentApiKey && <LoginBtn provider={provider} />}
 			{showModelOptions && (
-				<ShengSuanYunModelPicker currentMode={currentMode} initialModelTab={initialModelTab} isPopup={isPopup} />
+				<ShengSuanYunModelPicker
+					currentMode={currentMode}
+					initialModelTab={initialModelTab}
+					isPopup={isPopup}
+					provider={provider}
+				/>
 			)}
 		</div>
 	)

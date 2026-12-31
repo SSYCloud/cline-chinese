@@ -178,7 +178,7 @@ async function mergeKnownModels(
 		// previous user-override-first behavior; user-defined models that are
 		// absent from the live response remain available through the spread.
 		const models =
-			providerId === "shengsuanyun"
+			providerId === "shengsuanyun" || providerId === "cogfoundry"
 				? { ...userKnownModels, ...publicModels }
 				: { ...publicModels, ...userKnownModels };
 		return Llms.sortModelsByReleaseDate(models);

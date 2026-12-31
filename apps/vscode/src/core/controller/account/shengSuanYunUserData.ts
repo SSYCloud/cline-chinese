@@ -1,24 +1,13 @@
-import { UserCreditsData } from "@shared/proto/cline/account"
-import type { EmptyRequest } from "@shared/proto/cline/common"
-import { ShengSuanYunAuthError } from "@/sdk/shengsuanyun-account-service"
-import { Logger } from "@/shared/services/Logger"
+import { type RouterAccountRequest, UserCreditsData } from "@shared/proto/cline/account"
+import { routerAccounts } from "@shared/routerAccounts"
 import type { Controller } from "../index"
-import { clearSsyAuthStateIfUnauthorized } from "./ssyAuthFailure"
+import { readRouterAccount } from "./ssyAuthFailure"
 
-export async function shengSuanYunUserData(controller: Controller, _request: EmptyRequest): Promise<UserCreditsData> {
-	try {
-		if (!controller.accountServiceSSY) {
-			throw new Error("Account service not available")
-		}
-		const userData = await controller.accountServiceSSY.fetchUserDataRPC()
-		if (!userData.user?.uid) {
-			throw new ShengSuanYunAuthError("胜算云账户信息缺失，请重新登录", 20003)
-		}
-		controller.stateManager.setGlobalState("userInfo", userData.user)
-		return userData
-	} catch (error) {
-		await clearSsyAuthStateIfUnauthorized(controller, error)
-		Logger.error(`Failed to fetch user credits data: ${error}`)
-		throw error
-	}
+export async function shengSuanYunUserData(controller: Controller, request: RouterAccountRequest): Promise<UserCreditsData> {
+	const userData = await readRouterAccount(controller, request, async (service) =>
+		request.cogFoundry ? UserCreditsData.create({ user: await service.getUserInfo() }) : service.fetchUserDataRPC(),
+	)
+	const account = routerAccounts[request.cogFoundry ? "cogfoundry" : "shengsuanyun"]
+	controller.stateManager.setGlobalState(account.user, userData.user)
+	return userData
 }

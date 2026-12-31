@@ -1,7 +1,7 @@
 import type { PaymentTransaction, UsageTransaction } from "@shared/ClineAccount"
 import type { EAccount, EnterpriseBillItem, EnterpriseBudget, EPAPIKey, EProject } from "@shared/proto/cline/account"
 import { EnterpriseBillRequest, EnterpriseBudgetRequest } from "@shared/proto/cline/account"
-import { EmptyRequest, StringRequest } from "@shared/proto/cline/common"
+import { type RouterProvider, routerAccounts } from "@shared/routerAccounts"
 import { VSCodeButton, VSCodeDivider } from "@vscode/webview-ui-toolkit/react"
 import { useCallback, useEffect, useMemo, useState } from "react"
 import { useExtensionState } from "@/context/ExtensionStateContext"
@@ -127,9 +127,9 @@ const ProjectTabsPanel = ({
 								<VSCodeButton
 									appearance="secondary"
 									className="w-26"
-									disabled={isSwitchingKey || k.isExpired || !k.token}
+									disabled={isSwitchingKey || k.isBanned || k.isExpired || !k.token}
 									onClick={() => onSwitchKey(k.token)}>
-									{k.isExpired ? "已过期" : "使用"}
+									{k.isBanned ? "已禁用" : k.isExpired ? "已过期" : "使用"}
 								</VSCodeButton>
 							)}
 						</div>
@@ -140,8 +140,12 @@ const ProjectTabsPanel = ({
 	)
 }
 
-export const SSYAccountView = () => {
-	const { userInfo, setUserInfo, apiConfiguration } = useExtensionState()
+export const SSYAccountView = ({ provider }: { provider: RouterProvider }) => {
+	const state = useExtensionState()
+	const account = routerAccounts[provider]
+	const cogFoundry = provider === "cogfoundry"
+	const [userInfo, setUserInfo] = useState(state[account.user])
+	const { apiConfiguration } = state
 	const [isLoading, setIsLoading] = useState(true)
 	const [usageData, setUsageData] = useState<UsageTransaction[]>([])
 	const [paymentsData, setPaymentsData] = useState<PaymentTransaction[]>([])
@@ -194,12 +198,12 @@ export const SSYAccountView = () => {
 	const activeAccount = activeTab?.account
 	const enterpriseAccount = activeAccount?.kind === "enterprise" ? activeAccount.account : undefined
 	const isEnterprise = !!enterpriseAccount
-	const currentApiKey = apiConfiguration?.shengSuanYunApiKey
+	const currentApiKey = apiConfiguration?.[account.apiKey]
 
 	const refreshUserData = useCallback(async () => {
 		setIsLoading(true)
 		try {
-			const res = await AccountServiceClient.shengSuanYunUserData(EmptyRequest.create())
+			const res = await AccountServiceClient.shengSuanYunUserData({ cogFoundry })
 			setUsageData(res.usageTransactions as any)
 			setPaymentsData(res.paymentTransactions)
 			if (res.user) {
@@ -211,7 +215,7 @@ export const SSYAccountView = () => {
 		} finally {
 			setIsLoading(false)
 		}
-	}, [setUserInfo])
+	}, [cogFoundry])
 
 	// Fetch personal account data
 	useEffect(() => {
@@ -228,11 +232,11 @@ export const SSYAccountView = () => {
 
 	const fetchPersonalProjects = useCallback(() => {
 		setIsPersonalProjectsLoading(true)
-		AccountServiceClient.getPersonalProjects(EmptyRequest.create())
+		AccountServiceClient.getPersonalProjects({ cogFoundry })
 			.then((res) => setPersonalProjects(res.projects))
 			.catch((error) => console.error("Failed to fetch personal projects:", error))
 			.finally(() => setIsPersonalProjectsLoading(false))
-	}, [])
+	}, [cogFoundry])
 
 	useEffect(() => {
 		if (!userInfo?.uid) {
@@ -243,10 +247,10 @@ export const SSYAccountView = () => {
 	}, [userInfo?.uid, fetchPersonalProjects])
 
 	const fetchEnterpriseAccounts = useCallback(() => {
-		AccountServiceClient.getEnterpriseAccounts(EmptyRequest.create())
+		AccountServiceClient.getEnterpriseAccounts({ cogFoundry })
 			.then((res) => setAccounts(res.accounts))
 			.catch((error) => console.error("Failed to fetch enterprise accounts:", error))
-	}, [])
+	}, [cogFoundry])
 
 	useEffect(() => {
 		fetchEnterpriseAccounts()
@@ -294,12 +298,13 @@ export const SSYAccountView = () => {
 
 	// Fetch enterprise bills when the active project changes to an enterprise one
 	useEffect(() => {
-		if (!isEnterprise) return
+		if (!isEnterprise || cogFoundry) return
 		fetchEnterpriseBills()
-	}, [isEnterprise, fetchEnterpriseBills])
+	}, [isEnterprise, cogFoundry, fetchEnterpriseBills])
 
 	const refreshActiveProjects = useCallback(() => {
 		if (isEnterprise) {
+			if (cogFoundry) return fetchEnterpriseAccounts()
 			fetchEnterpriseBills()
 			return
 		}
@@ -307,14 +312,17 @@ export const SSYAccountView = () => {
 		if (!activeTab) {
 			fetchEnterpriseAccounts()
 		}
-	}, [isEnterprise, fetchEnterpriseBills, fetchPersonalProjects, fetchEnterpriseAccounts, activeTab])
+	}, [isEnterprise, cogFoundry, fetchEnterpriseBills, fetchPersonalProjects, fetchEnterpriseAccounts, activeTab])
 
-	const switchApiKey = useCallback((apiKey: string) => {
-		setIsSwitchingKey(true)
-		AccountServiceClient.switchShengSuanYunApiKey(StringRequest.create({ value: apiKey }))
-			.catch((error) => console.error("Failed to switch API key:", error))
-			.finally(() => setIsSwitchingKey(false))
-	}, [])
+	const switchApiKey = useCallback(
+		(apiKey: string) => {
+			setIsSwitchingKey(true)
+			AccountServiceClient.switchShengSuanYunApiKey({ value: apiKey, cogFoundry, personal: !isEnterprise })
+				.catch((error) => console.error("Failed to switch API key:", error))
+				.finally(() => setIsSwitchingKey(false))
+		},
+		[cogFoundry, isEnterprise],
+	)
 
 	return (
 		<div className="h-full flex flex-col">
@@ -342,7 +350,7 @@ export const SSYAccountView = () => {
 									appearance="secondary"
 									className="w-full"
 									onClick={() => {
-										AccountServiceClient.shengSuanYunLogoutClicked(EmptyRequest.create()).catch((err) =>
+										AccountServiceClient.shengSuanYunLogoutClicked({ cogFoundry }).catch((err) =>
 											console.error("Failed to logout:", err),
 										)
 									}}>
@@ -373,7 +381,7 @@ export const SSYAccountView = () => {
 										<div className="text-(--vscode-descriptionForeground)">加载中...</div>
 									) : (
 										<>
-											<span>¥</span>
+											<span>{cogFoundry ? "$" : "¥"}</span>
 											<StyledCreditDisplaySSY balance={userInfo.balance || 0} />
 											<VSCodeButton appearance="icon" className="mt-1" onClick={refreshUserData}>
 												<span className="codicon codicon-refresh" />
@@ -381,32 +389,33 @@ export const SSYAccountView = () => {
 										</>
 									)}
 								</div>
-								{/* @deprecated 用户控制台合并功能即将弃用。合并到企业网关控制台  */}
-								<VSCodeButtonLink
-									className="bg-[#f1e83f] text-black"
-									href="https://console.shengsuanyun.com/user/recharge">
-									首充送10%
-								</VSCodeButtonLink>
-								{/* <div className="relative mt-3">
-								<div className="absolute bottom-full left-1/2 z-10 mb-1 flex -translate-x-1/2 flex-col items-center">
-									<div className="whitespace-nowrap rounded-md bg-[#f1e83f] px-2 py-0.5 text-xs font-bold text-black shadow">
+								{cogFoundry ? (
+									<VSCodeButtonLink href="https://console.cogfoundry.ai/credits">查看额度</VSCodeButtonLink>
+								) : (
+									<VSCodeButtonLink
+										className="bg-[#f1e83f] text-black"
+										href="https://console.shengsuanyun.com/user/recharge">
 										首充送10%
-									</div>
-									<div className="h-0 w-0 border-x-[5px] border-t-[6px] border-x-transparent border-t-[#e0a458]" />
-								</div>
-								<VSCodeButtonLink className="w-full" href="https://console.shengsuanyun.com/user/recharge">
-									充值
-								</VSCodeButtonLink>
-							</div> */}
+									</VSCodeButtonLink>
+								)}
 							</div>
 							<VSCodeDivider className="mt-6 mb-3 w-full" />
 							<div className="grow flex flex-col min-h-0 pb-0">
-								<CreditsHistoryTable isLoading={isLoading} paymentsData={paymentsData} usageData={usageData} />
+								{!cogFoundry && (
+									<CreditsHistoryTable
+										isLoading={isLoading}
+										paymentsData={paymentsData}
+										usageData={usageData}
+									/>
+								)}
 							</div>
 						</>
 					)}
 
-					{isEnterprise && enterpriseAccount && (
+					{cogFoundry && (
+						<VSCodeButtonLink href="https://console.cogfoundry.ai/call-log">查看使用记录</VSCodeButtonLink>
+					)}
+					{!cogFoundry && isEnterprise && enterpriseAccount && (
 						<>
 							<VSCodeDivider className="w-full mt-3 mb-4" />
 							{budget && <BudgetCard budget={budget} />}

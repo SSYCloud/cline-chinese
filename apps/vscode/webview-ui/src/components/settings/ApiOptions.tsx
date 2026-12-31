@@ -140,15 +140,8 @@ const ApiOptions = ({
 		if (remoteProviders.length > 0) {
 			providers = providers.filter((option) => remoteProviders.includes(option.value))
 		}
-		providers.sort((a, b) => {
-			if (a.value === "shengsuanyun") {
-				return -1
-			}
-			if (b.value === "shengsuanyun") {
-				return 1
-			}
-			return 0
-		})
+		const priority = (id: string) => (id === "shengsuanyun" ? 0 : id === "cogfoundry" ? 1 : 2)
+		providers.sort((a, b) => priority(a.value) - priority(b.value))
 		return providers
 	}, [catalogProviderListings, remoteConfigSettings])
 
@@ -357,8 +350,15 @@ const ApiOptions = ({
 				</ProviderDropdownWrapper>
 			</DropdownContainer>
 
-			{apiConfiguration && selectedProvider === "shengsuanyun" && (
-				<ShengSuanYunProvider currentMode={currentMode} isPopup={isPopup} showModelOptions={showModelOptions} />
+			{apiConfiguration && (selectedProvider === "shengsuanyun" || selectedProvider === "cogfoundry") && (
+				<ShengSuanYunProvider
+					currentMode={currentMode}
+					initialModelTab={initialModelTab}
+					isPopup={isPopup}
+					key={selectedProvider}
+					provider={selectedProvider}
+					showModelOptions={showModelOptions}
+				/>
 			)}
 
 			{/* {!isPopup && <ClinePassHint currentMode={currentMode} selectedProvider={selectedProvider} />} */}

@@ -34,6 +34,7 @@ import type { ClineApiReqInfo, ClineMessage, ExtensionState } from "@shared/Exte
 import type { HistoryItem } from "@shared/HistoryItem"
 import type { BatchTableHostAction, ProductAgentMode } from "@shared/loomloom"
 import { DeleteAllTaskHistoryCount, type GetTaskHistoryRequest, TaskHistoryArray, TaskResponse } from "@shared/proto/cline/task"
+import { type RouterProvider, routerAccounts } from "@shared/routerAccounts"
 import type { Settings } from "@shared/storage/state-keys"
 import type { Mode } from "@shared/storage/types"
 import type { TelemetrySetting } from "@shared/TelemetrySetting"
@@ -46,6 +47,7 @@ import { ensureMcpServersDirectoryExists } from "@/core/storage/disk"
 import { clearSdkRemoteConfig, refreshSdkRemoteConfig } from "@/core/storage/remote-config/sdk-refresh"
 import { StateManager } from "@/core/storage/StateManager"
 import { WorkspaceRootManager } from "@/core/workspace/WorkspaceRootManager"
+import { AuthHandler } from "@/hosts/external/AuthHandler"
 import { HostProvider } from "@/hosts/host-provider"
 import { VscodeTerminalManager } from "@/hosts/vscode/terminal/VscodeTerminalManager"
 import { ExtensionRegistryInfo } from "@/registry"
@@ -78,6 +80,7 @@ import { ClineAccountService } from "./account-service"
 import { AuthService, LogoutReason } from "./auth-service"
 import { BUILTIN_SLASH_COMMANDS } from "./builtin-slash-commands"
 import { buildStartSessionInput, createHistoryItemFromSession } from "./cline-session-factory"
+import { CogFoundryLogin } from "./cogfoundry-login"
 import { MessageTranslatorState, reshapeErrorForWebview } from "./message-translator"
 import { createProviderCatalog } from "./model-catalog/catalog"
 import type { Disposable, ProviderCatalog, ProviderConfigChange, ProviderConfigStore } from "./model-catalog/contracts"
@@ -280,6 +283,18 @@ export class Controller {
 	mcpHub: McpHub
 	accountService: ClineAccountService
 	accountServiceSSY: ShengSuanYunAccountService
+	private readonly cogFoundryLogin = new CogFoundryLogin()
+	private readonly cogFoundryListener = AuthHandler.forCallback(async (url) => {
+		const request = this.cogFoundryLogin.consume(url)
+		this.cogFoundryListener.stop()
+		await this.finishRouterLogin(this.cogFoundryAccountService, request)
+	})
+	private readonly cogFoundryAccountService = new ShengSuanYunAccountService("cogfoundry")
+
+	routerAccount(cogFoundry = false) {
+		return cogFoundry ? this.cogFoundryAccountService : this.accountServiceSSY
+	}
+
 	authService: AuthService
 	ocaAuthService: OcaAuthService
 	readonly stateManager: StateManager
@@ -973,8 +988,15 @@ export class Controller {
 		// Settings into the running session so the next turn uses it. Auth
 		// callbacks and the account-page switch write secrets directly, so they
 		// apply the key themselves.
-		if (previous.shengSuanYunApiKey !== next.shengSuanYunApiKey) {
-			void this.applyActiveShengSuanYunApiKey(next.shengSuanYunApiKey)
+		for (const provider of ["shengsuanyun", "cogfoundry"] as const) {
+			const { apiKey, personalKey, enterpriseKeyActive } = routerAccounts[provider]
+			if (previous[apiKey] !== next[apiKey]) {
+				// A manual edit replaces any key selected from the account picker.
+				this.stateManager.setSecret(personalKey, undefined)
+				this.stateManager.setGlobalState(enterpriseKeyActive, false)
+				this.providerConfigStore.write(parseProviderId(provider), { apiKey: next[apiKey] ?? "" })
+				void this.applyActiveRouterKey(provider, next[apiKey])
+			}
 		}
 	}
 
@@ -1178,6 +1200,7 @@ export class Controller {
 	}
 
 	async dispose(): Promise<void> {
+		this.cogFoundryListener.dispose()
 		this.batchOutputs.dispose()
 		this.batchPresentation.dispose()
 		this.batch.dispose()
@@ -2689,41 +2712,36 @@ export class Controller {
 		await this.postStateToWebview()
 	}
 
-	/**
-	 * Switches the active ShengSuanYun API key between the personal key and an
-	 * enterprise key. An empty value restores the personal key.
-	 *
-	 * The personal key is remembered the first time an enterprise key is
-	 * selected, so "switch back to personal" always has a key to restore even
-	 * after the enterprise selection overwrote the active secret.
-	 */
-	async switchShengSuanYunApiKey(apiKey: string): Promise<void> {
-		const personalKey = this.stateManager.getSecretKey("shengSuanYunPersonalApiKey")
-		const currentKey = this.stateManager.getSecretKey("shengSuanYunApiKey")
-		let nextKey: string | undefined
-		if (apiKey) {
-			// Remember the key that was active before the first enterprise switch.
-			// Never overwrite an already remembered personal key with an
-			// enterprise key (switching enterprise key → enterprise key again).
-			if (!personalKey && currentKey && currentKey !== apiKey) {
-				this.stateManager.setSecret("shengSuanYunPersonalApiKey", currentKey)
-			}
-			nextKey = apiKey
-		} else {
-			nextKey = personalKey || currentKey
-			this.stateManager.setSecret("shengSuanYunPersonalApiKey", undefined)
+	// A JWT-only subaccount has no personal key to back up. Track the selection
+	// separately so switching enterprise keys (even after restart) cannot turn
+	// the first enterprise key into a personal one. Older installs only saved the backup.
+	private hasEnterpriseKey(provider: RouterProvider): boolean {
+		const account = routerAccounts[provider]
+		return (
+			this.stateManager.getGlobalStateKey(account.enterpriseKeyActive) ||
+			!!this.stateManager.getSecretKey(account.personalKey)
+		)
+	}
+
+	async switchShengSuanYunApiKey(apiKey: string, provider: RouterProvider = "shengsuanyun", personal = false): Promise<void> {
+		const account = routerAccounts[provider]
+		const enterprise = !!apiKey && !personal
+		const wasEnterprise = this.hasEnterpriseKey(provider)
+		if (!apiKey && !wasEnterprise) return
+		const nextKey = apiKey || this.stateManager.getSecretKey(account.personalKey)
+		if (enterprise && !wasEnterprise) {
+			this.stateManager.setSecret(account.personalKey, this.stateManager.getSecretKey(account.apiKey))
+		} else if (!enterprise) {
+			this.stateManager.setSecret(account.personalKey, undefined)
 		}
-		if (!nextKey) {
-			throw new Error("未找到可用的胜算云 API Key")
-		}
-		this.stateManager.setSecret("shengSuanYunApiKey", nextKey)
-		this.providerConfigStore.write(parseProviderId("shengsuanyun"), { apiKey: nextKey })
-		await this.applyActiveShengSuanYunApiKey(nextKey)
+		this.stateManager.setGlobalState(account.enterpriseKeyActive, enterprise)
+		this.providerConfigStore.write(parseProviderId(provider), { apiKey: nextKey ?? "" })
+		await this.applyActiveRouterKey(provider, nextKey)
 		await this.postStateToWebview()
 	}
 
 	/**
-	 * Pushes a ShengSuanYun key change into the active session.
+	 * Pushes a router key change into the matching active session.
 	 *
 	 * A session resolves its API key once, when it starts, and keeps using that
 	 * snapshot for every turn. Updating only the stored secret (as the
@@ -2731,43 +2749,26 @@ export class Controller {
 	 * new key — the account page marks the stored key "使用中" — while requests
 	 * keep using the previous one until a new task is started.
 	 */
-	private async applyActiveShengSuanYunApiKey(apiKey: string | undefined): Promise<void> {
-		if (!apiKey) {
-			return
-		}
+	private async applyActiveRouterKey(provider: RouterProvider, apiKey: string | undefined): Promise<void> {
 		const providerId = this.getSessionProviderId() ?? this.getActiveProviderId()
-		if (providerId !== SSY_PROVIDER_ID) {
+		if (providerId !== provider) {
 			return
 		}
 		try {
-			await this.sessions.updateActiveSessionApiKey(apiKey)
+			await this.sessions.updateActiveSessionApiKey(apiKey ?? "")
 		} catch (error) {
-			Logger.error("[SdkController] Failed to apply the ShengSuanYun API key to the active session:", error)
+			Logger.error("[SdkController] Failed to apply the router API key to the active session:", error)
 		}
 	}
 
-	async handleShengSuanYunSignOut(): Promise<void> {
-		const personalKey = this.stateManager.getSecretKey("shengSuanYunPersonalApiKey")
-		if (personalKey) {
-			this.stateManager.setSecret("shengSuanYunApiKey", personalKey)
-			this.stateManager.setSecret("shengSuanYunPersonalApiKey", undefined)
-			this.providerConfigStore.write(parseProviderId("shengsuanyun"), { apiKey: personalKey })
-			await this.applyActiveShengSuanYunApiKey(personalKey)
+	async handleShengSuanYunSignOut(provider: RouterProvider = "shengsuanyun"): Promise<void> {
+		const account = routerAccounts[provider]
+		this.stateManager.setSecret(account.token, undefined)
+		this.stateManager.setGlobalState(account.user, undefined)
+		if (this.hasEnterpriseKey(provider)) {
+			return this.switchShengSuanYunApiKey("", provider)
 		}
-		this.stateManager.setSecret("shengSuanYunToken", undefined)
-		this.stateManager.setGlobalState("userInfo", undefined)
 		await this.postStateToWebview()
-	}
-
-	/**
-	 * Clears a ShengSuanYun session the server no longer accepts (expired or
-	 * revoked JWT). The token is removed together with `userInfo` so every
-	 * sign-in indicator derived from it (including `loomLoomSignedIn`) drops
-	 * back to the logged-out state instead of showing an empty dashboard.
-	 */
-	clearShengSuanYunAuthState(): void {
-		this.stateManager.setSecret("shengSuanYunToken", undefined)
-		this.stateManager.setGlobalState("userInfo", undefined)
 	}
 
 	async handleAuthCallback(customToken: string, provider: string | null = null): Promise<void> {
@@ -2804,18 +2805,25 @@ export class Controller {
 	}
 
 	async handleShengSuanYunCallback(code: string): Promise<void> {
-		this.stateManager.setSecret("shengSuanYunPersonalApiKey", undefined)
-		await this.authService.handleShengSuanYunCallback(code)
-		this.persistProviderApiKeyFromState("shengsuanyun")
-		await this.applyActiveShengSuanYunApiKey(this.stateManager.getSecretKey("shengSuanYunApiKey"))
-		try {
-			const userData = await this.accountServiceSSY.fetchUserDataRPC()
-			if (userData.user) {
-				this.stateManager.setGlobalState("userInfo", userData.user)
-			}
-		} catch (error) {
-			Logger.error("[SdkController] Failed to fetch ShengSuanYun user data after login:", error)
-		}
+		const callback_url = await HostProvider.get().getCallbackUrl("/ssy")
+		await this.finishRouterLogin(this.accountServiceSSY, { code, callback_url })
+	}
+
+	async startCogFoundryLogin(): Promise<string> {
+		return this.cogFoundryLogin.start(await this.cogFoundryListener.getCallbackUrl("/callback"))
+	}
+
+	private async finishRouterLogin(
+		service: ShengSuanYunAccountService,
+		request: { code: string; callback_url: string; code_verifier?: string },
+	) {
+		const { provider } = service
+		const { token, apiKey } = await this.authService.exchangeRouterCode(provider, request)
+		const user = await service.getUserInfo(token)
+		await this.authService.completeRouterLogin(provider, token, apiKey)
+		this.stateManager.setGlobalState(routerAccounts[provider].user, user)
+		this.providerConfigStore.write(parseProviderId(provider), { apiKey })
+		await this.applyActiveRouterKey(provider, apiKey)
 		await this.postStateToWebview()
 	}
 

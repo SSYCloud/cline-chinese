@@ -23,6 +23,7 @@ import type { ApiProvider } from "@shared/api"
 import { AuthState, UserInfo } from "@shared/proto/cline/account"
 import type { EmptyRequest, String } from "@shared/proto/cline/common"
 import { ShowMessageType } from "@shared/proto/host/window"
+import { type RouterProvider, routerAccounts } from "@shared/routerAccounts"
 import axios from "axios"
 import { ClineEnv } from "@/config"
 import type { Controller } from "@/core/controller"
@@ -1194,31 +1195,33 @@ export class AuthService {
 		this.setProviderApiKey("openrouter", "openRouterApiKey", apiKey)
 	}
 
-	async handleShengSuanYunCallback(code: string) {
-		try {
-			const callbackUrl = `${await HostProvider.get().getCallbackUrl("/ssy")}`
-			const res = await axios.post("https://api.shengsuanyun.com/auth/keys?from=cline-shengsuan", {
-				code: code,
-				callback_url: callbackUrl,
+	async exchangeRouterCode(provider: RouterProvider, request: { code: string; callback_url: string; code_verifier?: string }) {
+		const account = routerAccounts[provider]
+		const response = await axios
+			.post(`${account.api}/auth/keys?from=cline-shengsuan`, request, {
+				...getAxiosSettings(),
+				timeout: 15_000,
+				fetchOptions: { redirect: "error" },
 			})
-			// console.log(`handleShengSuanYunCallback(code=${code}):`, res.data)
-			if (!res.data || !res.data.data || res.data.code != 0) {
-				throw new Error("Invalid response from handleShengSuanYunCallback()", {
-					cause: res.data.msg,
-				})
-			}
-			if (res.data.data.api_key) {
-				this.setProviderApiKey("shengsuanyun", "shengSuanYunApiKey", res.data.data.api_key)
-			}
-			if (res.data.data.jwt_token) {
-				this.setProviderApiKey("shengsuanyun", "shengSuanYunToken", res.data.data.jwt_token)
-			}
-			this.markWelcomeViewCompleted()
-			await this.sendAuthStatusUpdate()
-		} catch (error) {
-			console.error("[SdkAuthService] Error exchanging code for shengsuanyun API key:", error)
-			throw error
+			.catch(() => {
+				throw new Error(`${account.name} 授权请求失败，请重试。`)
+			})
+		const { code, data } = response.data ?? {}
+		if (code !== 0 || typeof data?.jwt_token !== "string" || !data.jwt_token) {
+			throw new Error(`${account.name} 授权失败，请重新登录。`)
 		}
+		return { token: data.jwt_token as string, apiKey: typeof data.api_key === "string" ? data.api_key.trim() : "" }
+	}
+
+	async completeRouterLogin(provider: RouterProvider, token: string, apiKey: string) {
+		const account = routerAccounts[provider]
+		const state = StateManager.get()
+		state.setSecret(account.token, token)
+		state.setSecret(account.personalKey, undefined)
+		state.setGlobalState(account.enterpriseKeyActive, false)
+		this.setProviderApiKey(provider, account.apiKey, apiKey)
+		this.markWelcomeViewCompleted()
+		await this.sendAuthStatusUpdate()
 	}
 
 	/**

@@ -64,6 +64,7 @@ const apiKeyFields: Partial<Record<string, keyof ApiConfiguration>> = {
 	oca: "ocaApiKey",
 	cline: "clineApiKey",
 	shengsuanyun: "shengSuanYunApiKey",
+	cogfoundry: "cogFoundryApiKey",
 }
 
 const baseUrlFields: Partial<Record<string, keyof ApiConfiguration>> = {

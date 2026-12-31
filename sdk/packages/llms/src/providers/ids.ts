@@ -70,6 +70,7 @@ export enum BUILT_IN_PROVIDER {
 	// Aggregators
 	OPENROUTER = "openrouter",
 	SHENGSUANYUN = "shengsuanyun",
+	COGFOUNDRY = "cogfoundry",
 }
 
 /**

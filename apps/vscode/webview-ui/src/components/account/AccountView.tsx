@@ -48,17 +48,20 @@ type CachedData = {
 
 const ClineEnvOptions = ["Production", "Staging", "Local"] as const
 const AccountView = ({ onDone, clineUser, organizations, activeOrganization }: AccountViewProps) => {
-	const { environment, userInfo } = useExtensionState()
-	const isClineLoggedIn = Boolean(clineUser?.uid)
-	const isShengSuanYunLoggedIn = Boolean(userInfo?.uid)
-	const loggedIn: Record<AccountType, boolean> = { cline: isClineLoggedIn, ssy: isShengSuanYunLoggedIn }
-
+	const { environment, userInfo, cogFoundryUserInfo } = useExtensionState()
+	const loggedIn: Record<AccountType, boolean> = {
+		cline: Boolean(clineUser?.uid),
+		ssy: Boolean(userInfo?.uid),
+		cogfoundry: Boolean(cogFoundryUserInfo?.uid),
+	}
+	const accounts = Object.keys(ACCOUNT_LABELS) as AccountType[]
 	const [selectedAccount, setSelectedAccount] = useState<AccountType | null>(null)
-	const viewedAccount = selectedAccount ?? (isClineLoggedIn ? "cline" : isShengSuanYunLoggedIn ? "ssy" : null)
+	const viewedAccount = selectedAccount ?? accounts.find((account) => loggedIn[account])
 
 	const { isLoginLoading: isClineLoginLoading, authStatusMessage, handleSignIn: handleClineSignIn } = useClineSignIn()
-	const { isLoginLoading: isShengSuanYunLoginLoading, handleSignIn: handleShengSuanYunSignIn } = useShengSuanYunSignIn()
-	const signIn: Record<AccountType, () => void> = { cline: handleClineSignIn, ssy: handleShengSuanYunSignIn }
+	const ssy = useShengSuanYunSignIn()
+	const cogfoundry = useShengSuanYunSignIn("cogfoundry")
+	const signIn = { cline: handleClineSignIn, ssy: ssy.handleSignIn, cogfoundry: cogfoundry.handleSignIn }
 
 	const handleAccountChange = (event: { target: EventTarget | null }) => {
 		const account = (event.target as HTMLSelectElement | null)?.value as AccountType | undefined
@@ -86,14 +89,17 @@ const AccountView = ({ onDone, clineUser, organizations, activeOrganization }: A
 				/>
 			)
 		}
-		if (viewedAccount === "ssy") {
-			return isShengSuanYunLoggedIn ? (
-				<SSYAccountView />
+		if (viewedAccount) {
+			const provider = viewedAccount === "ssy" ? "shengsuanyun" : "cogfoundry"
+			const login = viewedAccount === "ssy" ? ssy : cogfoundry
+			const profile = viewedAccount === "ssy" ? userInfo : cogFoundryUserInfo
+			return profile?.uid ? (
+				<SSYAccountView key={`${provider}:${profile.uid}`} provider={provider} />
 			) : (
 				<AccountLoginPrompt
-					account="ssy"
-					isLoading={isShengSuanYunLoginLoading}
-					onSignIn={handleShengSuanYunSignIn}
+					account={viewedAccount}
+					isLoading={login.isLoginLoading}
+					onSignIn={login.handleSignIn}
 					statusMessage={null}
 				/>
 			)
@@ -102,13 +108,13 @@ const AccountView = ({ onDone, clineUser, organizations, activeOrganization }: A
 	}
 
 	const headerTitle = (
-		<div className="w-40">
+		<div className="w-48">
 			<VSCodeDropdown
 				aria-label="Account type"
 				className="w-full"
 				currentValue={viewedAccount ?? undefined}
 				onChange={handleAccountChange}>
-				{(Object.keys(ACCOUNT_LABELS) as AccountType[]).map((account) => (
+				{accounts.map((account) => (
 					<VSCodeOption key={account} value={account}>
 						{ACCOUNT_LABELS[account]}
 						{loggedIn[account] ? "" : "（未登录）"}

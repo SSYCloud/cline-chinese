@@ -28,7 +28,6 @@ export class SharedUriHandler {
 			"SharedUriHandler: Processing URI:" +
 				JSON.stringify({
 					path: path,
-					query: query,
 					scheme: parsedUrl.protocol,
 				}),
 		)

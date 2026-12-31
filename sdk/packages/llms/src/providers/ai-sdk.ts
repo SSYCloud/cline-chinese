@@ -1183,7 +1183,9 @@ export function normalizeUsage(
 	// while the actual bill is computed from its catalog pricing (RMB per 1M
 	// tokens). Treat a zero provider cost as "unknown" for that provider so the
 	// fallback pricing is used instead of displaying 0.0000.
-	const ignoreZeroProviderCost = selection?.providerId === "shengsuanyun";
+	const ignoreZeroProviderCost =
+		selection?.providerId === "shengsuanyun" ||
+		selection?.providerId === "cogfoundry";
 	const hasUsableMarketCost =
 		!ignoreZeroProviderCost || (marketCost ?? 0) !== 0;
 	const totalCost =

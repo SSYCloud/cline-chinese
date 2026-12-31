@@ -1,20 +1,18 @@
-import { EmptyRequest } from "@shared/proto/cline/common"
+import type { RouterProvider } from "@shared/routerAccounts"
 import { useCallback, useState } from "react"
 import { AccountServiceClient } from "@/services/grpc-client"
 
-export const useSignIn = () => {
-	const [isLoading, setIsLoading] = useState(false)
-	const handleSignIn = useCallback(() => {
+export const useSignIn = (provider: RouterProvider = "shengsuanyun") => {
+	const [isLoginLoading, setIsLoading] = useState(false)
+	const handleSignIn = useCallback(async () => {
+		setIsLoading(true)
 		try {
-			setIsLoading(true)
-			AccountServiceClient.shengSuanYunLoginClicked(EmptyRequest.create())
-				.catch((err) => console.error("Failed to get login URL:", err))
-				.finally(() => {
-					setIsLoading(false)
-				})
+			await AccountServiceClient.shengSuanYunLoginClicked({ cogFoundry: provider === "cogfoundry" })
 		} catch (error) {
-			console.error("Error signing in:", error)
+			console.error(`Failed to open ${provider} login:`, error)
+		} finally {
+			setIsLoading(false)
 		}
-	}, [])
-	return { isLoginLoading: isLoading, handleSignIn }
+	}, [provider])
+	return { isLoginLoading, handleSignIn }
 }

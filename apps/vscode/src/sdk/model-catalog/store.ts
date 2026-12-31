@@ -81,6 +81,8 @@ const providerConfigStateKeys: Record<ProviderSettingsPatchKey, Partial<Record<s
 		wandb: "wandbApiKey",
 		oca: "ocaApiKey",
 		cline: "clineApiKey",
+		shengsuanyun: "shengSuanYunApiKey",
+		cogfoundry: "cogFoundryApiKey",
 	},
 	baseUrl: {
 		anthropic: "anthropicBaseUrl",
@@ -120,6 +122,7 @@ const modelInfoKeysByProvider: Partial<Record<string, ModelInfoKeys>> = {
 	hicap: { plan: "planModeHicapModelInfo", act: "actModeHicapModelInfo" },
 	"vercel-ai-gateway": { plan: "planModeVercelAiGatewayModelInfo", act: "actModeVercelAiGatewayModelInfo" },
 	shengsuanyun: { plan: "planModeShengSuanYunModelInfo", act: "actModeShengSuanYunModelInfo" },
+	cogfoundry: { plan: "planModeCogFoundryModelInfo", act: "actModeCogFoundryModelInfo" },
 }
 
 // In-memory selection envelope for providers that have a mode-specific model

@@ -36,6 +36,11 @@ export async function getStateToPostToWebview(controller: {
 
 	// Get API configuration from cache for immediate access
 	const apiConfiguration = stateManager.getApiConfiguration()
+	// Account credentials and inactive personal keys never belong in the webview.
+	delete apiConfiguration.shengSuanYunToken
+	delete apiConfiguration.cogFoundryToken
+	delete apiConfiguration.shengSuanYunPersonalApiKey
+	delete apiConfiguration.cogFoundryPersonalApiKey
 	const lastShownAnnouncementId = stateManager.getGlobalStateKey("lastShownAnnouncementId")
 	const taskHistory = stateManager.getGlobalStateKey("taskHistory")
 	const autoApprovalSettings = stateManager.getGlobalSettingsKey("autoApprovalSettings")
@@ -148,6 +153,7 @@ export async function getStateToPostToWebview(controller: {
 		webSearchEnabled,
 		subagentsEnabled,
 		userInfo,
+		cogFoundryUserInfo: stateManager.getGlobalStateKey("cogFoundryUserInfo"),
 		loomLoomCredentialAvailable,
 		loomLoomSignedIn,
 		mcpMarketplaceEnabled,

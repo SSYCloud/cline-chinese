@@ -10,6 +10,7 @@
 
 import path from "node:path"
 import { getValidClineCredentials, type ITelemetryService, type OAuthCredentials } from "@cline/core"
+import axios from "axios"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import { AuthService, type ClineAuthInfo, LogoutReason } from "./auth-service"
 
@@ -24,10 +25,14 @@ const mockSdkTelemetry = { capture: vi.fn() } as unknown as ITelemetryService
 
 // Mock StateManager
 const mockSecrets = new Map<string, string>()
+const mockSetApiConfiguration = vi.fn()
 const mockGlobalState = vi.hoisted(() => new Map<string, unknown>())
 vi.mock("@/core/storage/StateManager", () => ({
 	StateManager: {
 		get: () => ({
+			getApiConfiguration: () => ({ shengSuanYunApiKey: "ssy-key" }),
+			setApiConfiguration: mockSetApiConfiguration,
+			getGlobalStateKey: (key: string) => mockGlobalState.get(key),
 			getSecretKey: (key: string) => mockSecrets.get(key) ?? undefined,
 			setSecret: (key: string, value: string | undefined) => {
 				if (value === undefined) {
@@ -104,6 +109,7 @@ vi.mock("@/services/telemetry", () => ({
 vi.mock("axios", () => ({
 	default: {
 		get: vi.fn(),
+		post: vi.fn(),
 	},
 }))
 
@@ -250,6 +256,41 @@ describe("AuthService", () => {
 	})
 
 	describe("singleton pattern", () => {})
+
+	it("redeems a CogFoundry login on its own host and updates both modes without replacing ShengSuanYun credentials", async () => {
+		mockSecrets.set("shengSuanYunToken", "ssy-token")
+		const request = { code: "test-code", callback_url: "http://127.0.0.1:48801/callback", code_verifier: "test-verifier" }
+		vi.mocked(axios.post).mockResolvedValueOnce({ data: { code: 0, data: { jwt_token: "cog-token", api_key: "cog-key" } } })
+		const { token, apiKey } = await authService.exchangeRouterCode("cogfoundry", request)
+		expect(axios.post).toHaveBeenCalledWith(
+			"https://api.cogfoundry.ai/auth/keys?from=cline-shengsuan",
+			request,
+			expect.anything(),
+		)
+		await authService.completeRouterLogin("cogfoundry", token, apiKey)
+		expect(mockSecrets.get("cogFoundryToken")).toBe("cog-token")
+		expect(mockSecrets.get("shengSuanYunToken")).toBe("ssy-token")
+		expect(mockSetApiConfiguration).toHaveBeenCalledWith({
+			planModeApiProvider: "cogfoundry",
+			actModeApiProvider: "cogfoundry",
+			shengSuanYunApiKey: "ssy-key",
+			cogFoundryApiKey: "cog-key",
+		})
+	})
+
+	it("rejects a failed exchange without persisting credentials and permits JWT-only subaccounts", async () => {
+		const request = { code: "test-code", callback_url: "vscode://cline.cline/ssy" }
+		vi.mocked(axios.post).mockResolvedValueOnce({ data: { code: 503 } })
+		await expect(authService.exchangeRouterCode("shengsuanyun", request)).rejects.toThrow("胜算云")
+		expect(mockSetApiConfiguration).not.toHaveBeenCalled()
+		vi.mocked(axios.post).mockResolvedValueOnce({ data: { code: 0, data: { jwt_token: "sub-token" } } })
+		await expect(authService.exchangeRouterCode("shengsuanyun", request)).resolves.toEqual({ token: "sub-token", apiKey: "" })
+		expect(axios.post).toHaveBeenCalledWith(
+			"https://api.shengsuanyun.com/auth/keys?from=cline-shengsuan",
+			request,
+			expect.anything(),
+		)
+	})
 
 	describe("getInfo() — auth state for webview", () => {
 		it("returns unauthenticated state when not logged in", () => {

@@ -276,7 +276,7 @@ export async function fetchModelsFromSource(
 	auth: ModelSourceAuth = {},
 ): Promise<Record<string, ModelInfo>> {
 	const payload = await fetchSourcePayload(url, auth);
-	if (providerId === "shengsuanyun") {
+	if (providerId === "shengsuanyun" || providerId === "cogfoundry") {
 		return extractShengSuanYunModelsFromPayload(payload);
 	}
 	return Object.fromEntries(

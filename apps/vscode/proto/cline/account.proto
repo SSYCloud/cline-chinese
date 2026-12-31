@@ -42,16 +42,16 @@ service AccountService {
 
   rpc requestyAuthClicked(StringRequest) returns (Empty);
   rpc shengSuanYunLoginClicked(ShengSuanYunLoginRequest) returns (String);
-  rpc shengSuanYunLogoutClicked(EmptyRequest) returns (Empty);
-  rpc shengSuanYunUserData(EmptyRequest) returns (UserCreditsData);
+  rpc shengSuanYunLogoutClicked(RouterAccountRequest) returns (Empty);
+  rpc shengSuanYunUserData(RouterAccountRequest) returns (UserCreditsData);
   rpc subscribeSsyAuthCallback(EmptyRequest) returns (stream String);
-  rpc getEnterpriseAccounts(EmptyRequest) returns (EAccountList);
-  // Switches the active ShengSuanYun API key. An empty value restores the personal key.
-  rpc switchShengSuanYunApiKey(StringRequest) returns (Empty);
+  rpc getEnterpriseAccounts(RouterAccountRequest) returns (EAccountList);
+  // An empty value restores the personal key for the selected provider.
+  rpc switchShengSuanYunApiKey(RouterKeyRequest) returns (Empty);
   rpc getEnterpriseBill(EnterpriseBillRequest) returns (EnterpriseBillResponse);
   rpc getEnterpriseBudget(EnterpriseBudgetRequest) returns (EnterpriseBudget);
   // Lists the personal account's projects, each with its API keys.
-  rpc getPersonalProjects(EmptyRequest) returns (EProjectList);
+  rpc getPersonalProjects(RouterAccountRequest) returns (EProjectList);
 
   rpc hicapAuthClicked(EmptyRequest) returns (Empty);
 
@@ -70,8 +70,19 @@ service AccountService {
   rpc submitLimitIncreaseRequest(EmptyRequest) returns (SubmitLimitIncreaseResponse);
 }
 
+message RouterAccountRequest {
+  optional bool cog_foundry = 1;
+}
+
+message RouterKeyRequest {
+  optional bool cog_foundry = 1;
+  string value = 2;
+  optional bool personal = 3;
+}
+
 message ShengSuanYunLoginRequest {
   optional string from = 1;
+  optional bool cog_foundry = 2;
 }
 
 message AuthStateChangedRequest {

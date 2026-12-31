@@ -23,7 +23,15 @@ export class AuthHandler {
 	private timeoutId: NodeJS.Timeout | null = null
 	private enabled = false
 
-	private constructor() {}
+	private constructor(private readonly callback?: (url: URL) => Promise<void>) {}
+
+	// Keep the loopback login bound to the initiating controller. This listener
+	// must never dispatch arbitrary paths to the shared IDE URI handler.
+	public static forCallback(callback: (url: URL) => Promise<void>): AuthHandler {
+		const listener = new AuthHandler(callback)
+		listener.setEnabled(true)
+		return listener
+	}
 
 	/**
 	 * Gets the singleton instance of AuthHandler
@@ -155,9 +163,7 @@ export class AuthHandler {
 	}
 
 	private async handleRequest(req: IncomingMessage, res: ServerResponse): Promise<void> {
-		Logger.log("AuthHandler: Received request", req.url)
-
-		if (!req.url) {
+		if (!req.url || (this.callback && (req.method !== "GET" || req.url.split("?")[0] !== "/callback"))) {
 			this.sendResponse(res, 404, "text/plain", "Not found")
 			return
 		}
@@ -165,8 +171,12 @@ export class AuthHandler {
 		try {
 			const fullUrl = `http://127.0.0.1:${this.port}${req.url}`
 
-			// Use SharedUriHandler directly - it handles all validation and processing
-			const success = await SharedUriHandler.handleUri(fullUrl)
+			let success = true
+			if (this.callback) {
+				await this.callback(new URL(fullUrl))
+			} else {
+				success = await SharedUriHandler.handleUri(fullUrl)
+			}
 
 			// Try to get redirect URI, but don't fail if not implemented (CLI/JetBrains)
 			let redirectUri: string | undefined
@@ -190,8 +200,8 @@ export class AuthHandler {
 			Logger.error("AuthHandler: Error processing request", error)
 			this.sendResponse(res, 400, "text/plain", "Bad request")
 		} finally {
-			// Stop the server after handling any request (success or failure)
-			this.stop()
+			// A dedicated callback stops its listener once the state matches.
+			if (!this.callback) this.stop()
 		}
 	}
 

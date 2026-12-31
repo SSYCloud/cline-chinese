@@ -62,6 +62,7 @@ const KNOWN_API_PROVIDERS = {
 	aiand: true,
 	"cline-pass": true,
 	shengsuanyun: true,
+	cogfoundry: true,
 } satisfies Record<ApiProvider, true>
 
 /**

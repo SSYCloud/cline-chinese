@@ -28,7 +28,7 @@ service ModelsService {
   // Refreshes and returns Requesty models
   rpc refreshRequestyModels(EmptyRequest) returns (OpenRouterCompatibleModelInfo);
   // Refreshes and returns ShengSuanYun models
-  rpc refreshShengSuanYunModels(EmptyRequest) returns (ShengSuanYunCompatibleModelInfo);
+  rpc refreshShengSuanYunModels(RouterModelsRequest) returns (ShengSuanYunCompatibleModelInfo);
   rpc refreshShengSuanYunEnterpriseModels(EmptyRequest) returns (ShengSuanYunEnterpriseModelInfo);
   // Refreshes and returns Hicap models
   rpc refreshHicapModels(EmptyRequest) returns (OpenRouterCompatibleModelInfo);
@@ -401,6 +401,7 @@ message ModelsApiSecrets {
   optional string minimax_api_key = 38;
   optional string aihubmix_api_key = 39;
   optional string sheng_suan_yun_api_key = 40;
+  optional string cog_foundry_api_key = 41;
 }
 
 // API configuration options (non-secret settings)
@@ -764,6 +765,7 @@ message ModelsApiConfiguration {
   optional bool azure_identity = 86;
   optional string wandb_api_key = 87;
   optional string sheng_suan_yun_api_key = 88;
+  optional string cog_foundry_api_key = 89;
 
   // Plan mode configurations
   optional string plan_mode_api_provider = 100;
@@ -811,7 +813,9 @@ message ModelsApiConfiguration {
   optional string plan_mode_cline_pass_model_id = 142;
   optional OpenRouterModelInfo plan_mode_cline_pass_model_info = 143;
   optional ShengSuanYunModelInfo plan_mode_sheng_suan_yun_model_info = 144;
+  optional ShengSuanYunModelInfo plan_mode_cog_foundry_model_info = 146;
   optional string plan_mode_sheng_suan_yun_model_id = 145;
+  optional string plan_mode_cog_foundry_model_id = 147;
 
   // Act mode configurations
   optional string act_mode_api_provider = 200;
@@ -859,7 +863,9 @@ message ModelsApiConfiguration {
   optional string act_mode_cline_pass_model_id = 242;
   optional OpenRouterModelInfo act_mode_cline_pass_model_info = 243;
   optional ShengSuanYunModelInfo act_mode_sheng_suan_yun_model_info = 244;
+  optional ShengSuanYunModelInfo act_mode_cog_foundry_model_info = 246;
   optional string act_mode_sheng_suan_yun_model_id = 245;
+  optional string act_mode_cog_foundry_model_id = 247;
 }
 
 message ShengSuanYunModelInfo {
@@ -875,11 +881,19 @@ message ShengSuanYunModelInfo {
   optional ThinkingConfig thinking_config = 10;
   optional bool supports_global_endpoint = 11;
   repeated string end_points = 12;
+  optional string name = 13;
+}
+
+message RouterModelsRequest {
+  optional bool cog_foundry = 1;
+  optional bool include_frontier = 2;
 }
 
 // Wrapper for multiple ShengSuanYun models
 message ShengSuanYunCompatibleModelInfo {
   map<string, ShengSuanYunModelInfo> models = 1;
+  repeated string frontier_model_ids = 2;
+  bool has_frontier_config = 3;
 }
 
 // A ShengSuanYun enterprise project with its available models

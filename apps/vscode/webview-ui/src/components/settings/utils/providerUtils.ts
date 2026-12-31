@@ -55,6 +55,7 @@ export function getModeSpecificFields(apiConfiguration: ApiConfiguration | undef
 			nousResearchModelId: undefined,
 			vercelAiGatewayModelId: undefined,
 			shengSuanYunModelId: undefined,
+			cogFoundryModelId: undefined,
 
 			// Model info objects
 			openAiModelInfo: undefined,
@@ -68,6 +69,7 @@ export function getModeSpecificFields(apiConfiguration: ApiConfiguration | undef
 			vsCodeLmModelSelector: undefined,
 			aihubmixModelInfo: undefined,
 			shengSuanYunModelInfo: undefined,
+			cogFoundryModelInfo: undefined,
 
 			// AWS Bedrock fields
 			awsBedrockCustomSelected: undefined,
@@ -125,6 +127,8 @@ export function getModeSpecificFields(apiConfiguration: ApiConfiguration | undef
 			mode === "plan" ? apiConfiguration.planModeVercelAiGatewayModelId : apiConfiguration.actModeVercelAiGatewayModelId,
 		shengSuanYunModelId:
 			mode === "plan" ? apiConfiguration.planModeShengSuanYunModelId : apiConfiguration.actModeShengSuanYunModelId,
+		cogFoundryModelId:
+			mode === "plan" ? apiConfiguration.planModeCogFoundryModelId : apiConfiguration.actModeCogFoundryModelId,
 
 		// Model info objects
 		openAiModelInfo: mode === "plan" ? apiConfiguration.planModeOpenAiModelInfo : apiConfiguration.actModeOpenAiModelInfo,
@@ -149,6 +153,8 @@ export function getModeSpecificFields(apiConfiguration: ApiConfiguration | undef
 				: apiConfiguration.actModeVercelAiGatewayModelInfo,
 		shengSuanYunModelInfo:
 			mode === "plan" ? apiConfiguration.planModeShengSuanYunModelInfo : apiConfiguration.actModeShengSuanYunModelInfo,
+		cogFoundryModelInfo:
+			mode === "plan" ? apiConfiguration.planModeCogFoundryModelInfo : apiConfiguration.actModeCogFoundryModelInfo,
 
 		// AWS Bedrock fields
 		awsBedrockCustomSelected:
@@ -353,6 +359,12 @@ export async function syncModeConfigurations(
 			updates.actModeShengSuanYunModelId = sourceFields.shengSuanYunModelId
 			updates.planModeShengSuanYunModelInfo = sourceFields.shengSuanYunModelInfo
 			updates.actModeShengSuanYunModelInfo = sourceFields.shengSuanYunModelInfo
+			break
+		case "cogfoundry":
+			updates.planModeCogFoundryModelId = sourceFields.cogFoundryModelId
+			updates.actModeCogFoundryModelId = sourceFields.cogFoundryModelId
+			updates.planModeCogFoundryModelInfo = sourceFields.cogFoundryModelInfo
+			updates.actModeCogFoundryModelInfo = sourceFields.cogFoundryModelInfo
 			break
 
 		// Default branch: providers that use the common `apiProvider` +

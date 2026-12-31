@@ -96,6 +96,7 @@ function convertModelInfoToProtoShengSuanYun(info: ModelInfo | undefined): Proto
 	}
 
 	return {
+		name: info.name,
 		maxTokens: info.maxTokens,
 		contextWindow: info.contextWindow,
 		supportsImages: info.supportsImages,
@@ -118,6 +119,7 @@ function convertProtoToShengSuanYunModelInfo(info: ProtoShengSuanYunModelInfo | 
 	}
 
 	return {
+		name: info.name,
 		maxTokens: info.maxTokens,
 		contextWindow: info.contextWindow,
 		supportsImages: info.supportsImages,
@@ -384,6 +386,7 @@ export function convertApiConfigurationToProto(config: ApiConfiguration): ProtoA
 		hicapApiKey: config.hicapApiKey,
 		hicapModelId: config.hicapModelId,
 		shengSuanYunApiKey: config.shengSuanYunApiKey,
+		cogFoundryApiKey: config.cogFoundryApiKey,
 
 		// Plan mode configurations
 		planModeApiProvider: config.planModeApiProvider,
@@ -431,7 +434,9 @@ export function convertApiConfigurationToProto(config: ApiConfiguration): ProtoA
 		planModeVercelAiGatewayModelId: config.planModeVercelAiGatewayModelId,
 		planModeVercelAiGatewayModelInfo: convertModelInfoToProtoOpenRouter(config.planModeVercelAiGatewayModelInfo),
 		planModeShengSuanYunModelId: config.planModeShengSuanYunModelId,
+		planModeCogFoundryModelId: config.planModeCogFoundryModelId,
 		planModeShengSuanYunModelInfo: convertModelInfoToProtoShengSuanYun(config.planModeShengSuanYunModelInfo),
+		planModeCogFoundryModelInfo: convertModelInfoToProtoShengSuanYun(config.planModeCogFoundryModelInfo),
 
 		// Act mode configurations
 		actModeApiProvider: config.actModeApiProvider,
@@ -479,7 +484,9 @@ export function convertApiConfigurationToProto(config: ApiConfiguration): ProtoA
 		actModeVercelAiGatewayModelId: config.actModeVercelAiGatewayModelId,
 		actModeVercelAiGatewayModelInfo: convertModelInfoToProtoOpenRouter(config.actModeVercelAiGatewayModelInfo),
 		actModeShengSuanYunModelId: config.actModeShengSuanYunModelId,
+		actModeCogFoundryModelId: config.actModeCogFoundryModelId,
 		actModeShengSuanYunModelInfo: convertModelInfoToProtoShengSuanYun(config.actModeShengSuanYunModelInfo),
+		actModeCogFoundryModelInfo: convertModelInfoToProtoShengSuanYun(config.actModeCogFoundryModelInfo),
 	}
 }
 
@@ -573,6 +580,7 @@ export function convertProtoToApiConfiguration(protoConfig: ProtoApiConfiguratio
 		nousResearchApiKey: protoConfig.nousResearchApiKey,
 		clineApiKey: protoConfig.clineApiKey,
 		shengSuanYunApiKey: protoConfig.shengSuanYunApiKey,
+		cogFoundryApiKey: protoConfig.cogFoundryApiKey,
 
 		// Plan mode configurations
 		planModeApiProvider:
@@ -623,7 +631,9 @@ export function convertProtoToApiConfiguration(protoConfig: ProtoApiConfiguratio
 		planModeVercelAiGatewayModelId: protoConfig.planModeVercelAiGatewayModelId,
 		planModeVercelAiGatewayModelInfo: convertProtoToModelInfo(protoConfig.planModeVercelAiGatewayModelInfo),
 		planModeShengSuanYunModelId: protoConfig.planModeShengSuanYunModelId,
+		planModeCogFoundryModelId: protoConfig.planModeCogFoundryModelId,
 		planModeShengSuanYunModelInfo: convertProtoToShengSuanYunModelInfo(protoConfig.planModeShengSuanYunModelInfo),
+		planModeCogFoundryModelInfo: convertProtoToShengSuanYunModelInfo(protoConfig.planModeCogFoundryModelInfo),
 
 		// Act mode configurations
 		actModeApiProvider:
@@ -672,6 +682,8 @@ export function convertProtoToApiConfiguration(protoConfig: ProtoApiConfiguratio
 		actModeVercelAiGatewayModelId: protoConfig.actModeVercelAiGatewayModelId,
 		actModeVercelAiGatewayModelInfo: convertProtoToModelInfo(protoConfig.actModeVercelAiGatewayModelInfo),
 		actModeShengSuanYunModelId: protoConfig.actModeShengSuanYunModelId,
+		actModeCogFoundryModelId: protoConfig.actModeCogFoundryModelId,
 		actModeShengSuanYunModelInfo: convertProtoToShengSuanYunModelInfo(protoConfig.actModeShengSuanYunModelInfo),
+		actModeCogFoundryModelInfo: convertProtoToShengSuanYunModelInfo(protoConfig.actModeCogFoundryModelInfo),
 	}
 }

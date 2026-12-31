@@ -32,6 +32,7 @@ const CUSTOM_PROVIDER_SETTINGS_IDS = new Set([
 	"requesty",
 	"sapaicore",
 	"shengsuanyun",
+	"cogfoundry",
 	"vertex",
 	"vscode-lm",
 	"zai",

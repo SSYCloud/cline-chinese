@@ -1,32 +1,39 @@
 import { GlobalFileNames } from "@core/storage/disk"
-import { EmptyRequest } from "@shared/proto/cline/common"
-import { ShengSuanYunCompatibleModelInfo, ShengSuanYunModelInfo } from "@shared/proto/cline/models"
+import { getAxiosSettings } from "@shared/net"
+import { type RouterModelsRequest, ShengSuanYunCompatibleModelInfo, ShengSuanYunModelInfo } from "@shared/proto/cline/models"
+import { routerAccounts } from "@shared/routerAccounts"
 import { fileExistsAtPath } from "@utils/fs"
 import axios from "axios"
 import fs from "fs/promises"
 import path from "path"
 import { Logger } from "@/shared/services/Logger"
 import { Controller } from ".."
+import { fetchFrontierModelIds } from "./frontierModels"
 
 export async function refreshShengSuanYunModels(
 	controller: Controller,
-	_request: EmptyRequest,
+	request: RouterModelsRequest,
 ): Promise<ShengSuanYunCompatibleModelInfo> {
+	const provider = request.cogFoundry ? "cogfoundry" : "shengsuanyun"
+	const file = request.cogFoundry ? GlobalFileNames.cogFoundryModels : GlobalFileNames.shengSuanYunModels
+	const cachePath = path.join(controller.context.globalStorageUri.fsPath, "cache", file)
+	const frontier = request.includeFrontier ? fetchFrontierModelIds(provider) : undefined
 	let typedModels: Record<string, ShengSuanYunModelInfo> = {}
 	try {
-		const res = await axios.get(`https://router.shengsuanyun.com/api/v1/models/`, { timeout: 30000 })
+		const res = await axios.get(`${routerAccounts[provider].router}/models`, { ...getAxiosSettings(), timeout: 30000 })
 		const rawModels = res.data?.data
 		if (!Array.isArray(rawModels)) {
 			throw new Error("Invalid response format from ShengSuanYun API")
 		}
+		const parsePrice = (price: unknown) => Number(price) || 0
 		for (const model of rawModels) {
-			if (!Array.isArray(model.support_apis)) {
+			if (typeof model?.api_name !== "string" || !model.api_name || !Array.isArray(model.support_apis)) {
 				continue
 			}
 			const inputArch = model.architecture?.input
 			const supportsImages = typeof inputArch === "string" ? inputArch.toLowerCase().includes("image") : false
-			const parsePrice = (price: unknown) => Number(price) || 0
 			typedModels[model.api_name] = {
+				name: typeof model.name === "string" ? model.name.trim() : undefined,
 				maxTokens: model.max_tokens ?? 0,
 				contextWindow: model.context_window ?? 0,
 				supportsImages,
@@ -35,53 +42,27 @@ export async function refreshShengSuanYunModels(
 				outputPrice: parsePrice(model.pricing?.output_price),
 				cacheReadsPrice: parsePrice(model.pricing?.cached_price),
 				cacheWritesPrice: parsePrice(model.pricing?.cache_write_price),
-				description: model.description ?? "",
+				description: typeof model.description === "string" ? model.description.trim() : "",
 				endPoints: model.support_apis || [],
 			}
 		}
-		const shengSuanYunModelsFilePath = path.join(
-			await ensureCacheDirectoryExists(controller),
-			GlobalFileNames.shengSuanYunModels,
-		)
-		await fs.writeFile(shengSuanYunModelsFilePath, JSON.stringify(typedModels, null, 2))
-		Logger.log("ShengSuanYun models fetched and saved", typedModels)
-	} catch (error) {
-		Logger.error("Error fetching ShengSuanYun models, attempting to fallback to cache:", error)
-		const cachedModels = await readShengSuanYunModels(controller)
-		if (cachedModels) {
-			typedModels = cachedModels as Record<string, ShengSuanYunModelInfo>
-		} else {
-			Logger.error("Failed to recover from cache, returning empty model list.")
+		await fs.mkdir(path.dirname(cachePath), { recursive: true })
+		await fs.writeFile(cachePath, JSON.stringify(typedModels))
+	} catch {
+		Logger.warn(`Failed to refresh ${provider} models or save the catalog`)
+		if (!Object.keys(typedModels).length && (await fileExistsAtPath(cachePath))) {
+			try {
+				const cached = JSON.parse(await fs.readFile(cachePath, "utf8"))
+				if (cached && typeof cached === "object" && !Array.isArray(cached)) typedModels = cached
+			} catch {
+				Logger.warn(`Failed to read cached ${provider} models`)
+			}
 		}
 	}
-	return ShengSuanYunCompatibleModelInfo.create({ models: typedModels })
-}
-
-/**
- * Reads cached ShengSuanYun models from disk
- */
-async function readShengSuanYunModels(
-	controller: Controller,
-): Promise<Record<string, Partial<ShengSuanYunModelInfo>> | undefined> {
-	const shengSuanYunModelsFilePath = path.join(await ensureCacheDirectoryExists(controller), GlobalFileNames.shengSuanYunModels)
-	const fileExists = await fileExistsAtPath(shengSuanYunModelsFilePath)
-	if (fileExists) {
-		try {
-			const fileContents = await fs.readFile(shengSuanYunModelsFilePath, "utf8")
-			return JSON.parse(fileContents)
-		} catch (error) {
-			Logger.error("Error reading cached ShengSuanYun models:", error)
-			return undefined
-		}
-	}
-	return undefined
-}
-
-/**
- * Ensures the cache directory exists and returns its path
- */
-async function ensureCacheDirectoryExists(controller: Controller): Promise<string> {
-	const cacheDir = path.join(controller.context.globalStorageUri.fsPath, "cache")
-	await fs.mkdir(cacheDir, { recursive: true })
-	return cacheDir
+	const frontierModelIds = await frontier
+	return ShengSuanYunCompatibleModelInfo.create({
+		models: typedModels,
+		frontierModelIds: frontierModelIds?.filter((id) => Object.hasOwn(typedModels, id)),
+		hasFrontierConfig: frontierModelIds !== undefined,
+	})
 }

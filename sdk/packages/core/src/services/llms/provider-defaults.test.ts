@@ -647,6 +647,37 @@ describe("resolveProviderConfig", () => {
 		expect(Object.keys(resolved?.knownModels ?? {})).toEqual(["local-llama"]);
 	});
 
+	it("resolves CogFoundry models against its own gateway and preserves the native protocol", async () => {
+		const fetchMock = vi.fn(async (_url: unknown) =>
+			Response.json({
+				data: [
+					{
+						api_name: "openai/test",
+						context_window: 128000,
+						support_apis: ["/v1/responses"],
+					},
+				],
+			}),
+		);
+		vi.stubGlobal("fetch", fetchMock);
+		const resolved = await resolveProviderConfig(
+			"cogfoundry",
+			{ failOnError: false, cacheTtlMs: 0 },
+			{
+				providerId: "cogfoundry",
+				modelId: "openai/test",
+				knownModels: { "openai/test": { id: "openai/test", contextWindow: 1 } },
+			},
+		);
+		expect(fetchMock.mock.calls[0]?.[0]).toBe(
+			"https://router.cogfoundry.ai/api/v1/models",
+		);
+		expect(resolved?.knownModels?.["openai/test"]).toMatchObject({
+			contextWindow: 128000,
+			metadata: { apiProtocol: "openai-responses" },
+		});
+	});
+
 	it("preserves ShengSuanYun model metadata from its public modelsSourceUrl", async () => {
 		const fetchMock = vi.fn(async () => {
 			return new Response(

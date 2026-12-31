@@ -2,11 +2,12 @@ import { VSCodeButton } from "@vscode/webview-ui-toolkit/react"
 import ClineLogoPanda from "@/assets/ClineLogoPanda"
 import { ClineAuthStatus } from "./ClineAuthStatus"
 
-export type AccountType = "cline" | "ssy"
+export type AccountType = "cline" | "ssy" | "cogfoundry"
 
 export const ACCOUNT_LABELS: Record<AccountType, string> = {
 	cline: "Cline",
 	ssy: "胜算云",
+	cogfoundry: "CogFoundry",
 }
 
 type AccountLoginPromptProps = {

@@ -1,9 +1,9 @@
 import { type ModelInfo, shengSuanYunDefaultModelId, shengSuanYunDefaultModelInfo } from "@shared/api"
-import { EmptyRequest } from "@shared/proto/cline/common"
+import type { ShengSuanYunModelInfo } from "@shared/proto/cline/models"
+import { type RouterProvider, routerAccounts } from "@shared/routerAccounts"
 import { Mode } from "@shared/storage/types"
 import { VSCodeLink, VSCodeTextField } from "@vscode/webview-ui-toolkit/react"
 import React, { KeyboardEvent, useEffect, useMemo, useRef, useState } from "react"
-import { useMount } from "react-use"
 import styled from "styled-components"
 import { useDynamicProviderSelection } from "@/hooks/useDynamicProviderSelection"
 import { ModelsServiceClient } from "@/services/grpc-client"
@@ -14,6 +14,7 @@ import { getModeSpecificFields } from "./utils/providerUtils"
 import { useApiConfigurationHandlers } from "./utils/useApiConfigurationHandlers"
 
 export interface ShengSuanYunModelPickerProps {
+	provider?: RouterProvider
 	isPopup?: boolean
 	currentMode: Mode
 	initialModelTab?: "recommended" | "free"
@@ -123,45 +124,17 @@ export const freeModels = [
 	},
 ]
 
-export const commonModels = [
-	{
-		id: "deepseek/deepseek-v4-pro",
-		name: "deepseek/deepseek-v4-pro",
-		description: "NEW",
-		label: "NEW",
-	},
-	{
-		id: "deepseek/deepseek-v4-flash-vision-exp",
-		name: "deepseek/deepseek-v4-flash-vision-exp",
-		description: "NEW",
-		label: "NEW",
-	},
-	{
-		id: "openai/gpt-6-astra",
-		name: "openai/gpt-6-astra",
-		description: "NEW",
-		label: "NEW",
-	},
-	{
-		id: "ali/qwen3.8-max-0902",
-		name: "ali/qwen3.8-max-0902",
-		description: "NEW",
-		label: "NEW",
-	},
-	{
-		id: "google/gemini-3.8-flash",
-		name: "google/gemini-3.8-flash",
-		description: "NEW",
-		label: "NEW",
-	},
-	{
-		id: "anthropic/claude-fable-5.1",
-		name: "anthropic/claude-fable-5.1",
-		description: "NEW",
-		label: "NEW",
-	},
+const fallbackFrontierIds = [
+	"deepseek/deepseek-v4-pro",
+	"deepseek/deepseek-v4-flash-vision-exp",
+	"openai/gpt-6-astra",
+	"ali/qwen3.8-max-0902",
+	"google/gemini-3.8-flash",
+	"anthropic/claude-fable-5.1",
 ]
+
 const ShengSuanYunModelPicker: React.FC<ShengSuanYunModelPickerProps> = ({
+	provider = "shengsuanyun",
 	isPopup,
 	currentMode,
 	initialModelTab,
@@ -173,23 +146,32 @@ const ShengSuanYunModelPicker: React.FC<ShengSuanYunModelPickerProps> = ({
 	allowCustomModelId = false,
 }) => {
 	const { apiConfiguration, shengSuanYunModels, setShengSuanYunModels } = useExtensionState()
+	const cogFoundry = provider === "cogfoundry"
+	const [cogFoundryModels, setCogFoundryModels] = useState<Record<string, ShengSuanYunModelInfo>>({})
+	const catalog = cogFoundry ? cogFoundryModels : shengSuanYunModels
+	const [frontierIds, setFrontierIds] = useState<string[]>(cogFoundry ? [] : fallbackFrontierIds)
+	const [loading, setLoading] = useState(!models)
 	const { handleModeFieldsChange } = useApiConfigurationHandlers()
 	const modeFields = getModeSpecificFields(apiConfiguration, currentMode)
 	const fallbackModelId = models
 		? modelId && (models[modelId] || allowCustomModelId)
 			? modelId
 			: Object.keys(models)[0]
-		: modeFields.shengSuanYunModelId || shengSuanYunDefaultModelId
+		: cogFoundry
+			? (modeFields.cogFoundryModelId ?? "")
+			: modeFields.shengSuanYunModelId || shengSuanYunDefaultModelId
 	const [searchTerm, setSearchTerm] = useState(fallbackModelId)
 	const [isDropdownVisible, setIsDropdownVisible] = useState(false)
 	const [selectedIndex, setSelectedIndex] = useState(-1)
 	const dropdownRef = useRef<HTMLDivElement>(null)
 	const itemRefs = useRef<(HTMLDivElement | null)[]>([])
 	const dropdownListRef = useRef<HTMLDivElement>(null)
-	const [activeTab, setActiveTab] = useState<"recommended" | "common" | "free">("recommended")
+	const [activeTab, setActiveTab] = useState<"recommended" | "common" | "free">(
+		cogFoundry ? "common" : (initialModelTab ?? "recommended"),
+	)
 
 	const { selectedModelId: providerModelId, selectedModelInfo: providerModelInfo } = useDynamicProviderSelection(
-		"shengsuanyun",
+		provider,
 		apiConfiguration,
 		currentMode,
 	)
@@ -202,16 +184,17 @@ const ShengSuanYunModelPicker: React.FC<ShengSuanYunModelPickerProps> = ({
 			setSearchTerm(newModelId)
 			return
 		}
-		// could be setting invalid model id/undefined info but validation will catch it
 		handleModeFieldsChange(
-			{
-				shengSuanYunModelId: { plan: "planModeShengSuanYunModelId", act: "actModeShengSuanYunModelId" },
-				shengSuanYunModelInfo: { plan: "planModeShengSuanYunModelInfo", act: "actModeShengSuanYunModelInfo" },
-			},
-			{
-				shengSuanYunModelId: newModelId,
-				shengSuanYunModelInfo: shengSuanYunModels[newModelId],
-			},
+			cogFoundry
+				? {
+						id: { plan: "planModeCogFoundryModelId", act: "actModeCogFoundryModelId" },
+						info: { plan: "planModeCogFoundryModelInfo", act: "actModeCogFoundryModelInfo" },
+					}
+				: {
+						id: { plan: "planModeShengSuanYunModelId", act: "actModeShengSuanYunModelId" },
+						info: { plan: "planModeShengSuanYunModelInfo", act: "actModeShengSuanYunModelInfo" },
+					},
+			{ id: newModelId, info: catalog[newModelId] },
 			currentMode,
 		)
 		setSearchTerm(newModelId)
@@ -226,25 +209,41 @@ const ShengSuanYunModelPicker: React.FC<ShengSuanYunModelPickerProps> = ({
 	}
 
 	useEffect(() => {
-		if (models) {
-			setSearchTerm(fallbackModelId)
-		}
-	}, [models, fallbackModelId])
+		setSearchTerm(fallbackModelId)
+	}, [fallbackModelId])
 
-	useMount(() => {
-		if (models) {
-			return
-		}
-		ModelsServiceClient.refreshShengSuanYunModels(EmptyRequest.create({}))
+	useEffect(() => {
+		if (models) return
+		let cancelled = false
+		ModelsServiceClient.refreshShengSuanYunModels({ cogFoundry, includeFrontier: true })
 			.then((res) => {
-				console.log("refreshShengSuanYunModels():", res.models)
-				setShengSuanYunModels({
-					[shengSuanYunDefaultModelId]: shengSuanYunDefaultModelInfo,
-					...res.models,
-				})
+				if (cancelled) return
+				if (cogFoundry) {
+					setCogFoundryModels(res.models)
+				} else {
+					setShengSuanYunModels({ [shengSuanYunDefaultModelId]: shengSuanYunDefaultModelInfo, ...res.models })
+				}
+				if (res.hasFrontierConfig) {
+					setFrontierIds(res.frontierModelIds)
+				} else if (Object.keys(res.models).length) {
+					setFrontierIds(fallbackFrontierIds.filter((id) => Object.hasOwn(res.models, id)))
+				}
 			})
-			.catch((error: Error) => console.error("Failed to refresh ShengSuanYun models:", error))
-	})
+			.catch(() => console.error("Failed to refresh router models"))
+			.finally(() => {
+				if (!cancelled) setLoading(false)
+			})
+		return () => {
+			cancelled = true
+		}
+	}, [models, cogFoundry, setShengSuanYunModels])
+
+	const cards =
+		activeTab === "common"
+			? frontierIds.map((id) => ({ id, name: catalog[id]?.name, description: catalog[id]?.description, label: undefined }))
+			: activeTab === "free"
+				? freeModels
+				: recommendedModels
 
 	useEffect(() => {
 		const handleClickOutside = (event: MouseEvent) => {
@@ -260,31 +259,17 @@ const ShengSuanYunModelPicker: React.FC<ShengSuanYunModelPickerProps> = ({
 	}, [])
 
 	const modelIds = useMemo(() => {
-		return Object.keys(models ?? shengSuanYunModels).sort((a, b) => a.localeCompare(b))
-	}, [models, shengSuanYunModels])
-
-	const searchableItems = useMemo(() => {
-		return modelIds.map((id) => ({ id, html: id }))
-	}, [modelIds])
+		return Object.keys(models ?? catalog).sort((a, b) => a.localeCompare(b))
+	}, [models, catalog])
 
 	const modelSearchResults = useMemo(() => {
 		const term = models && searchTerm === fallbackModelId ? "" : searchTerm
-		if (!term) {
-			return searchableItems
-		}
+		if (!term) return modelIds.map((id) => ({ id, parts: [id] }))
 		const lowerSearchTerm = term.toLowerCase()
-		return searchableItems
-			.filter((item) => item.id.toLowerCase().includes(lowerSearchTerm))
-			.map((item) => {
-				const escapedSearchTerm = term.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
-				const regex = new RegExp(`(${escapedSearchTerm})`, "gi")
-				const highlightedHtml = item.id.replace(regex, '<span class="model-item-highlight">$1</span>')
-				return {
-					id: item.id,
-					html: highlightedHtml,
-				}
-			})
-	}, [models, fallbackModelId, searchableItems, searchTerm])
+		const escaped = term.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
+		const pattern = new RegExp(`(${escaped})`, "gi")
+		return modelIds.filter((id) => id.toLowerCase().includes(lowerSearchTerm)).map((id) => ({ id, parts: id.split(pattern) }))
+	}, [models, fallbackModelId, modelIds, searchTerm])
 
 	const handleKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
 		if (!isDropdownVisible) {
@@ -360,13 +345,17 @@ const ShengSuanYunModelPicker: React.FC<ShengSuanYunModelPickerProps> = ({
 				</label>
 				{!models && (
 					<TabsContainer style={{ marginTop: 4 }}>
-						<Tab active={activeTab === "recommended"} onClick={() => setActiveTab("recommended")}>
-							体验模型
-						</Tab>
-						<Tab active={activeTab === "free"} onClick={() => setActiveTab("free")}>
-							免费模型
-						</Tab>
-						<Tab active={activeTab === "common"} onClick={() => setActiveTab("common")}>
+						{!cogFoundry && (
+							<>
+								<Tab $active={activeTab === "recommended"} onClick={() => setActiveTab("recommended")}>
+									体验模型
+								</Tab>
+								<Tab $active={activeTab === "free"} onClick={() => setActiveTab("free")}>
+									免费模型
+								</Tab>
+							</>
+						)}
+						<Tab $active={activeTab === "common"} onClick={() => setActiveTab("common")}>
 							前沿模型
 						</Tab>
 					</TabsContainer>
@@ -375,52 +364,26 @@ const ShengSuanYunModelPicker: React.FC<ShengSuanYunModelPickerProps> = ({
 				{/* Model Cards */}
 				{!models && (
 					<div style={{ marginBottom: "6px" }}>
-						{activeTab === "recommended" && (
-							<>
-								<Lure from="CH_MC7LPRV0" />
-								{recommendedModels.map((model) => (
-									<FeaturedModelCard
-										description={model.description}
-										displayName={model.name || model.id}
-										isSelected={selectedModelId === model.id}
-										key={model.id}
-										label={model.label}
-										onClick={() => {
-											handleModelChange(model.id)
-											setIsDropdownVisible(false)
-										}}
-									/>
-								))}
-							</>
+						{activeTab === "recommended" && <Lure from="CH_MC7LPRV0" />}
+						{activeTab === "common" && loading ? (
+							<p>正在加载前沿模型...</p>
+						) : cards.length === 0 ? (
+							<p>暂无前沿模型，可在下方搜索其他模型。</p>
+						) : (
+							cards.map((model) => (
+								<FeaturedModelCard
+									description={model.description}
+									displayName={model.name || model.id}
+									isSelected={selectedModelId === model.id}
+									key={model.id}
+									label={model.label}
+									onClick={() => {
+										handleModelChange(model.id)
+										setIsDropdownVisible(false)
+									}}
+								/>
+							))
 						)}
-						{activeTab === "free" &&
-							freeModels.map((model) => (
-								<FeaturedModelCard
-									description={model.description}
-									displayName={model.name || model.id}
-									isSelected={selectedModelId === model.id}
-									key={model.id}
-									label={model.label}
-									onClick={() => {
-										handleModelChange(model.id)
-										setIsDropdownVisible(false)
-									}}
-								/>
-							))}
-						{activeTab === "common" &&
-							commonModels.map((model) => (
-								<FeaturedModelCard
-									description={model.description}
-									displayName={model.name || model.id}
-									isSelected={selectedModelId === model.id}
-									key={model.id}
-									label={model.label}
-									onClick={() => {
-										handleModelChange(model.id)
-										setIsDropdownVisible(false)
-									}}
-								/>
-							))}
 					</div>
 				)}
 				<DropdownWrapper ref={dropdownRef}>
@@ -461,7 +424,7 @@ const ShengSuanYunModelPicker: React.FC<ShengSuanYunModelPickerProps> = ({
 							{modelSearchResults.map((item, index) => {
 								return (
 									<DropdownItem
-										isSelected={index === selectedIndex}
+										$isSelected={index === selectedIndex}
 										key={item.id}
 										onClick={() => {
 											handleModelChange(item.id)
@@ -470,7 +433,17 @@ const ShengSuanYunModelPicker: React.FC<ShengSuanYunModelPickerProps> = ({
 										onMouseEnter={() => setSelectedIndex(index)}
 										ref={(el) => (itemRefs.current[index] = el)}>
 										<div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-											<span dangerouslySetInnerHTML={{ __html: item.html }} />
+											<span>
+												{item.parts.map((part, i) =>
+													i % 2 ? (
+														<span className="model-item-highlight" key={i}>
+															{part}
+														</span>
+													) : (
+														part
+													),
+												)}
+											</span>
 										</div>
 									</DropdownItem>
 								)
@@ -484,7 +457,7 @@ const ShengSuanYunModelPicker: React.FC<ShengSuanYunModelPickerProps> = ({
 				<ModelInfoView
 					isPopup={isPopup}
 					modelInfo={selectedModelInfo}
-					provider="shengsuanyun"
+					provider={provider}
 					selectedModelId={selectedModelId}
 				/>
 			) : allowCustomModelId ? null : (
@@ -494,17 +467,21 @@ const ShengSuanYunModelPicker: React.FC<ShengSuanYunModelPickerProps> = ({
 						marginTop: 0,
 						color: "var(--vscode-descriptionForeground)",
 					}}>
-					该扩展会自动获取胜算云上可用的最新模型列表{" "}
-					<VSCodeLink href="https://router.shengsuanyun.com/model" style={{ display: "inline", fontSize: "inherit" }}>
-						胜算云
+					该扩展会自动获取{routerAccounts[provider].name}上可用的最新模型列表{" "}
+					<VSCodeLink href={routerAccounts[provider].modelsUrl} style={{ display: "inline", fontSize: "inherit" }}>
+						{routerAccounts[provider].name}
 					</VSCodeLink>
-					如果你不确定使用哪个模型, Cline Chinese 可以和{" "}
-					<VSCodeLink
-						onClick={() => handleModelChange("anthropic/claude-sonnet-5")}
-						style={{ display: "inline", fontSize: "inherit" }}>
-						anthropic/claude-sonnet-5
-					</VSCodeLink>
-					很好的工作
+					{!cogFoundry && (
+						<>
+							如果你不确定使用哪个模型, Cline Chinese 可以和{" "}
+							<VSCodeLink
+								onClick={() => handleModelChange("anthropic/claude-sonnet-5")}
+								style={{ display: "inline", fontSize: "inherit" }}>
+								anthropic/claude-sonnet-5
+							</VSCodeLink>
+							很好的工作
+						</>
+					)}
 				</p>
 			)}
 		</div>
@@ -536,13 +513,13 @@ const DropdownList = styled.div`
 	border-bottom-right-radius: 3px;
 `
 
-const DropdownItem = styled.div<{ isSelected: boolean }>`
+const DropdownItem = styled.div<{ $isSelected: boolean }>`
 	padding: 5px 10px;
 	cursor: pointer;
 	word-break: break-all;
 	white-space: normal;
 
-	background-color: ${({ isSelected }) => (isSelected ? "var(--vscode-list-activeSelectionBackground)" : "inherit")};
+	background-color: ${({ $isSelected }) => ($isSelected ? "var(--vscode-list-activeSelectionBackground)" : "inherit")};
 
 	&:hover {
 		background-color: var(--vscode-list-activeSelectionBackground);
@@ -603,13 +580,13 @@ const TabsContainer = styled.div`
 	border-bottom: 1px solid #333;
 `
 
-const Tab = styled.div<{ active: boolean }>`
+const Tab = styled.div<{ $active: boolean }>`
 	padding: 8px 16px;
 	cursor: pointer;
 	font-size: 12px;
 	font-weight: 500;
-	color: ${({ active }) => (active ? "var(--vscode-foreground)" : "var(--vscode-descriptionForeground)")};
-	border-bottom: 2px solid ${({ active }) => (active ? "var(--vscode-textLink-foreground)" : "transparent")};
+	color: ${({ $active }) => ($active ? "var(--vscode-foreground)" : "var(--vscode-descriptionForeground)")};
+	border-bottom: 2px solid ${({ $active }) => ($active ? "var(--vscode-textLink-foreground)" : "transparent")};
 	transition: all 0.15s ease;
 
 	&:hover {

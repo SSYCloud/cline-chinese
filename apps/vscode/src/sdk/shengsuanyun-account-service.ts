@@ -14,13 +14,14 @@ import {
 	UserCreditsData,
 	UserInfo,
 } from "@shared/proto/cline/account"
+import { type RouterProvider, routerAccounts } from "@shared/routerAccounts"
 import axios, { type AxiosRequestConfig } from "axios"
 import { StateManager } from "@/core/storage/StateManager"
 import { getAxiosSettings } from "@/shared/net"
 import { Logger } from "@/shared/services/Logger"
 import { isJwtExpired } from "@/shared/utils/jwt"
 
-const SSY_AUTH_ERROR_CODES = new Set([20001, 20003])
+const SSY_AUTH_ERROR_CODES = new Set([20001, 20002, 20003])
 
 export class ShengSuanYunAuthError extends Error {
 	constructor(
@@ -35,7 +36,7 @@ export class ShengSuanYunAuthError extends Error {
 
 export class ShengSuanYunAccountService {
 	private static instance: ShengSuanYunAccountService
-	private readonly baseUrl = "https://api.shengsuanyun.com"
+	constructor(readonly provider: RouterProvider = "shengsuanyun") {}
 	private readonly enterpriseTokens = new Map<string, { token: string; expiresAt: number; sessionToken: string }>()
 	private readonly enterpriseTokenRequests = new Map<string, { sessionToken: string; promise: Promise<string> }>()
 
@@ -62,13 +63,13 @@ export class ShengSuanYunAccountService {
 		allowNullData = false,
 		overrideToken?: string,
 	): Promise<T> {
-		const token = overrideToken ?? StateManager.get().getSecretKey("shengSuanYunToken")
+		const token = overrideToken ?? StateManager.get().getSecretKey(routerAccounts[this.provider].token)
 		if (!token) {
-			throw new Error("ShengSuanYunAccountService.authenticatedRequest() 未找到胜算云 Auth Token")
+			throw new ShengSuanYunAuthError(`请重新登录${routerAccounts[this.provider].name}`, 20003)
 		}
 		const method = config.method || "GET"
 		const cacheBustingEndpoint = method.toUpperCase() !== "POST" ? this.withCacheBust(endpoint) : endpoint
-		const url = `${this.baseUrl}${cacheBustingEndpoint}`
+		const url = `${routerAccounts[this.provider].api}${cacheBustingEndpoint}`
 		const requestConfig: AxiosRequestConfig = {
 			timeout: 50000,
 			...config,
@@ -81,8 +82,14 @@ export class ShengSuanYunAccountService {
 				"x-token": token,
 			},
 			...getAxiosSettings(),
+			fetchOptions: { redirect: "error" },
 		}
-		const response = await axios.request<{ data?: T; code?: number; msg?: string }>(requestConfig)
+		const response = await axios.request<{ data?: T; code?: number; msg?: string }>(requestConfig).catch((error) => {
+			if (axios.isAxiosError(error) && error.response?.status === 401) {
+				throw new ShengSuanYunAuthError("登录已过期，请重新登录。", 401, overrideToken ? "enterprise" : "session")
+			}
+			throw new Error(`${this.provider} request failed: ${endpoint.split("?")[0]}`)
+		})
 		const body = response.data
 		if (!body) {
 			throw new Error(`Invalid response from ${endpoint} API`)
@@ -92,7 +99,7 @@ export class ShengSuanYunAccountService {
 			if (SSY_AUTH_ERROR_CODES.has(body.code)) {
 				throw new ShengSuanYunAuthError(message, body.code, overrideToken ? "enterprise" : "session")
 			}
-			throw new Error(`ShengSuanYun API error: ${message}`)
+			throw new Error(`${this.provider} API error: ${message}`)
 		}
 		if (!allowNullData && body.data == null) {
 			throw new Error(`Invalid response from ${endpoint} API`)
@@ -106,9 +113,9 @@ export class ShengSuanYunAccountService {
 	}
 
 	private async enterEnterprise(enterpriseId: number, ramUserId?: number): Promise<string> {
-		const sessionToken = StateManager.get().getSecretKey("shengSuanYunToken")
+		const sessionToken = StateManager.get().getSecretKey(routerAccounts[this.provider].token)
 		if (!sessionToken) {
-			throw new Error("ShengSuanYunAccountService.enterEnterprise() 未找到胜算云 Auth Token")
+			throw new ShengSuanYunAuthError(`请重新登录${routerAccounts[this.provider].name}`, 20003)
 		}
 		const cacheKey = `${enterpriseId}:${ramUserId ?? 0}`
 		const cached = this.enterpriseTokens.get(cacheKey)
@@ -171,23 +178,21 @@ export class ShengSuanYunAccountService {
 		return `startDate=${formatDate(startDate)}&endDate=${formatDate(endDate)}`
 	}
 
-	async getUserInfo(): Promise<UserInfo> {
-		try {
-			const res = await this.authenticatedRequest<any>("/user/info")
-			if (!res || (res.ID === undefined && !res.Username && !res.Email)) {
-				throw new ShengSuanYunAuthError("Invalid response from API: /user/info (no account identity)", 20003)
-			}
-			return UserInfo.create({
-				uid: String(res.ID ?? ""),
-				displayName: res.Nickname || res.Username || undefined,
-				email: res.Email ?? undefined,
-				photoUrl: res.HeadImg ?? undefined,
-				balance: res.Wallet?.Assets != null ? res.Wallet.Assets / 10000 : undefined,
-			})
-		} catch (error) {
-			Logger.error("getUserInfo() (ShengSuanYun):", error)
-			throw error
+	async getUserInfo(sessionToken?: string): Promise<UserInfo> {
+		const res = await this.authenticatedRequest<any>("/user/info", {}, false, sessionToken)
+		const uid = res.ID ?? res.id
+		if (!uid) {
+			throw new ShengSuanYunAuthError("Invalid response from API: /user/info (no account identity)", 20003)
 		}
+		const wallet = res.Wallet ?? res.wallet
+		const assets = wallet?.Assets ?? wallet?.assets
+		return UserInfo.create({
+			uid: String(uid),
+			displayName: res.Nickname || res.Username || res.Email || res.email,
+			email: res.Email ?? res.email,
+			photoUrl: res.HeadImg || res.Avatar || res.avatar,
+			balance: assets != null ? assets / 10000 : undefined,
+		})
 	}
 
 	async fetchUserDataRPC(): Promise<UserCreditsData> {
@@ -240,7 +245,7 @@ export class ShengSuanYunAccountService {
 		try {
 			const res = await this.authenticatedRequest<{ accounts?: any[] }>("/enterprise_gateway/account/associated_api_keys")
 			if (!Array.isArray(res.accounts)) {
-				throw new Error(`Invalid response from API: associated_api_keys ${JSON.stringify(res)}`)
+				throw new Error("Invalid response from API: associated_api_keys")
 			}
 			return EAccountList.create({
 				accounts: res.accounts.map(
@@ -289,7 +294,7 @@ export class ShengSuanYunAccountService {
 				),
 			})
 		} catch (error) {
-			Logger.error("getEnterpriseAccounts():", error)
+			Logger.error(`Failed to load ${this.provider} accounts`)
 			throw error
 		}
 	}
@@ -304,17 +309,23 @@ export class ShengSuanYunAccountService {
 			if (!Array.isArray(prjs)) {
 				throw new Error(`Invalid response from API: /project/list`)
 			}
-			const keyLists = await Promise.all(
-				prjs.map((p: any) =>
-					this.authenticatedRequest<any[]>("/project/apikey/list", {
-						method: "POST",
-						data: { project_id: p.id },
-					}).catch((error) => {
-						Logger.error(`getPersonalProjects(): failed to load API keys for project ${p.id}:`, error)
-						return [] as any[]
-					}),
-				),
-			)
+			const keyLists: any[][] = []
+			// The project API has no bulk key lookup. Keep concurrent reads bounded.
+			for (let start = 0; start < prjs.length; start += 4) {
+				const batch = await Promise.all(
+					prjs.slice(start, start + 4).map((project) =>
+						this.authenticatedRequest<any[]>("/project/apikey/list", {
+							method: "POST",
+							data: { project_id: project.id },
+						}).catch((error) => {
+							if (error instanceof ShengSuanYunAuthError) throw error
+							Logger.warn(`Failed to load API keys for project ${project.id}`)
+							return []
+						}),
+					),
+				)
+				keyLists.push(...batch)
+			}
 			return EProjectList.create({
 				projects: prjs.map(
 					(p: any, idx: number): EProject =>
@@ -349,7 +360,7 @@ export class ShengSuanYunAccountService {
 				),
 			})
 		} catch (error) {
-			Logger.error("getPersonalProjects():", error)
+			Logger.error(`Failed to load ${this.provider} projects`)
 			throw error
 		}
 	}

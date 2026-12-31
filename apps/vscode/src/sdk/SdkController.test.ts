@@ -2,6 +2,7 @@ import path from "node:path"
 import { CLOUD_CREATION_UNCONFIRMED_ERROR_CODE } from "@shared/cloud/cloud-sessions"
 import type { ClineMessage, TurnState } from "@shared/ExtensionMessage"
 import { GetTaskHistoryRequest } from "@shared/proto/cline/task"
+import { routerAccounts } from "@shared/routerAccounts"
 import { describe, expect, it, vi } from "vitest"
 import { HostProvider } from "@/hosts/host-provider"
 import { ClineError } from "@/services/error/ClineError"
@@ -10,6 +11,64 @@ import { isClineManagedProvider } from "@/shared/utils/cline"
 import { Controller as SdkController } from "./SdkController"
 import { createTaskProxy, type TaskProxy } from "./task-proxy"
 import { resolveWorkspaceManagerPaths, resolveWorkspaceRootPath } from "./workspace-root"
+
+describe("router account key selection", () => {
+	for (const provider of ["shengsuanyun", "cogfoundry"] as const) {
+		const account = routerAccounts[provider]
+		const setup = (initialKey?: string) => {
+			const secrets = new Map<string, string | undefined>([
+				[account.apiKey, initialKey],
+				[account.token, "session"],
+			])
+			const state = new Map<string, unknown>()
+			const update = vi.fn(async (_key: string) => true)
+			const controller = Object.assign(Object.create(SdkController.prototype), {
+				stateManager: {
+					getSecretKey: (key: string) => secrets.get(key),
+					setSecret: (key: string, value?: string) => secrets.set(key, value),
+					getGlobalStateKey: (key: string) => state.get(key),
+					setGlobalState: (key: string, value: unknown) => state.set(key, value),
+				},
+				providerConfigStore: {
+					write: (id: string, patch: { apiKey: string }) => {
+						expect(id).toBe(provider)
+						secrets.set(account.apiKey, patch.apiKey || undefined)
+					},
+				},
+				sessions: {
+					getActiveSession: () => ({ startConfig: { providerId: provider } }),
+					updateActiveSessionApiKey: update,
+				},
+				postStateToWebview: vi.fn(),
+			}) as SdkController
+			return { controller, secrets, update }
+		}
+
+		it(`clears the active ${provider} enterprise key on logout when the account has no personal key`, async () => {
+			const { controller, secrets, update } = setup()
+			await controller.switchShengSuanYunApiKey("enterprise-one", provider)
+			await controller.switchShengSuanYunApiKey("enterprise-two", provider)
+			expect(secrets.get(account.personalKey)).toBeUndefined()
+			await controller.handleShengSuanYunSignOut(provider)
+			expect(secrets.get(account.token)).toBeUndefined()
+			expect(secrets.get(account.apiKey)).toBeUndefined()
+			expect(update).toHaveBeenLastCalledWith("")
+		})
+
+		it(`restores the most recently selected ${provider} personal key`, async () => {
+			const { controller, secrets, update } = setup("original")
+			await controller.switchShengSuanYunApiKey("enterprise", provider)
+			await controller.switchShengSuanYunApiKey("", provider)
+			expect(secrets.get(account.apiKey)).toBe("original")
+			await controller.switchShengSuanYunApiKey("personal-two", provider, true)
+			await controller.switchShengSuanYunApiKey("enterprise-two", provider)
+			await controller.handleShengSuanYunSignOut(provider)
+			expect(secrets.get(account.apiKey)).toBe("personal-two")
+			expect(secrets.get(account.personalKey)).toBeUndefined()
+			expect(update).toHaveBeenLastCalledWith("personal-two")
+		})
+	}
+})
 
 describe("SDK displayed-task Batch lifecycle", () => {
 	it("leaves output unbound when no VS Code project is open", async () => {
@@ -187,6 +246,8 @@ describe("SDK remote-config coordination", () => {
 			isRemoteConfigAvailable: false,
 			currentRemoteConfigRevision: undefined,
 			ensureWorkspaceManager: async () => undefined,
+			messages: { getDetachedMessages: () => [] },
+			batch: { chatSnapshot: async () => undefined },
 			taskHistory: {
 				listHistory: async () => {
 					// A conversation boundary (follow-up on an idle session) bumps the

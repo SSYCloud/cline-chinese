@@ -37,6 +37,7 @@ const mocks = vi.hoisted(() => {
 		getProviderSettingsManager: vi.fn(() => providerSettingsManager),
 		providerSettingsManager,
 		stateManager: {
+			getSecretKey: vi.fn(() => undefined),
 			getApiConfiguration: vi.fn(() => ({
 				actModeApiProvider: "anthropic",
 				actModeApiModelId: "claude-sonnet-4-6",
@@ -1012,6 +1013,24 @@ describe("buildSessionConfig", () => {
 		expect(knownModel.pricing).toEqual(expectedModel.pricing)
 		expect(knownModel.releaseDate).toBe(expectedModel.releaseDate)
 		expect(knownModel.family).toBe(expectedModel.family)
+	})
+
+	it("uses the CogFoundry model and key even with a configured ShengSuanYun account", async () => {
+		const core = await import("@cline/core")
+		const resolve = vi.spyOn(core, "resolveProviderConfig").mockResolvedValue({ modelId: "openai/test" })
+		try {
+			mocks.stateManager.getApiConfiguration.mockReturnValue({
+				actModeApiProvider: "cogfoundry",
+				actModeCogFoundryModelId: "openai/test",
+				actModeShengSuanYunModelId: "other/model",
+				cogFoundryApiKey: "cog-key",
+				shengSuanYunApiKey: "ssy-key",
+			} as any)
+			const config = await buildSessionConfig({ cwd: "/tmp/workspace" })
+			expect(config).toMatchObject({ providerId: "cogfoundry", modelId: "openai/test", apiKey: "cog-key" })
+		} finally {
+			resolve.mockRestore()
+		}
 	})
 
 	it("merges ShengSuanYun live public model metadata into runtime knownModels", async () => {

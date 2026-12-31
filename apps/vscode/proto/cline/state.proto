@@ -111,6 +111,9 @@ message Secrets {
   optional string sheng_suan_yun_token = 52;
   optional string sheng_suan_yun_personal_api_key = 53;
   optional string typesafe_api_key = 54;
+  optional string cog_foundry_api_key = 55;
+  optional string cog_foundry_token = 56;
+  optional string cog_foundry_personal_api_key = 57;
 }
 
 // NOTE: Add new fields under API_HANDLER_SETTINGS_FIELDS or USER_SETTINGS_FIELDS
@@ -304,6 +307,10 @@ message Settings {
   optional double typesafe_context_delete_threshold = 196;
   optional OpenRouterModelInfo typesafe_custom_model_info = 197;
   optional int32 typesafe_comment_delete_threshold = 198;
+  optional string plan_mode_cog_foundry_model_id = 199;
+  optional OpenRouterModelInfo plan_mode_cog_foundry_model_info = 200;
+  optional string act_mode_cog_foundry_model_id = 201;
+  optional OpenRouterModelInfo act_mode_cog_foundry_model_info = 202;
 }
 
 message State {

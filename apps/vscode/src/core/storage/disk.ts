@@ -33,6 +33,7 @@ export const GlobalFileNames = {
 	agentsRulesFile: "AGENTS.md",
 	taskMetadata: "task_metadata.json",
 	shengSuanYunModels: "shengSuanYun_models.json",
+	cogFoundryModels: "cogFoundry_models.json",
 	shengSuanYunEModels: "shengSuanYun_e_models.json",
 	remoteConfig: (orgId: string) => `remote_config_${orgId}.json`,
 }

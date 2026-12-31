@@ -1405,6 +1405,27 @@ const BUILTIN_SPEC_OVERRIDES: BuiltinSpecOverride[] = [
 			},
 		},
 	},
+	{
+		id: "cogfoundry",
+		name: "CogFoundry",
+		description: "CogFoundry API 接口",
+		family: "anthropic",
+		popular: 1,
+		capabilities: ["tools", "reasoning", "prompt-cache"],
+		modelsSourceUrl: "https://router.cogfoundry.ai/api/v1/models",
+		defaultModelId: "anthropic/claude-sonnet-4.6",
+		apiKeyEnv: ["COGFOUNDRY_API_KEY"],
+		defaults: {
+			baseUrl: "https://router.cogfoundry.ai/api/v1",
+		},
+		metadata: {
+			...ANTHROPIC_AND_QWEN_CACHE_ROUTING_METADATA,
+			routing: {
+				...ANTHROPIC_AND_QWEN_CACHE_ROUTING_METADATA.routing,
+				modelApiProtocol: true,
+			},
+		},
+	},
 	...OPENAI_COMPATIBLE_SPEC_OVERRIDES,
 ];
 

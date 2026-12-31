@@ -63,6 +63,7 @@ function getActiveProviderAndModelId(apiConfiguration: ReturnType<typeof useExte
 		fireworks: modeFields.fireworksModelId,
 		sapaicore: modeFields.apiModelId,
 		shengsuanyun: modeFields.shengSuanYunModelId,
+		cogfoundry: modeFields.cogFoundryModelId,
 		"vscode-lm": modeFields.vsCodeLmModelSelector
 			? `${modeFields.vsCodeLmModelSelector.vendor}/${modeFields.vsCodeLmModelSelector.family}`
 			: undefined,

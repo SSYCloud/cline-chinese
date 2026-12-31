@@ -71,6 +71,9 @@ const GLOBAL_STATE_FIELDS = {
 	lastShownAnnouncementId: { default: undefined as string | undefined },
 	taskHistory: { default: [] as HistoryItem[], isAsync: true },
 	userInfo: { default: undefined as UserInfo | undefined },
+	cogFoundryUserInfo: { default: undefined as UserInfo | undefined },
+	shengSuanYunEnterpriseKeyActive: { default: false as boolean },
+	cogFoundryEnterpriseKeyActive: { default: false as boolean },
 	favoritedModelIds: { default: [] as string[] },
 	mcpMarketplaceEnabled: { default: true as boolean },
 	mcpResponsesCollapsed: { default: false as boolean },
@@ -206,7 +209,9 @@ const API_HANDLER_SETTINGS_FIELDS = {
 	planModeVercelAiGatewayModelId: { default: undefined as string | undefined },
 	planModeVercelAiGatewayModelInfo: { default: undefined as ModelInfo | undefined },
 	planModeShengSuanYunModelId: { default: undefined as string | undefined },
+	planModeCogFoundryModelId: { default: undefined as string | undefined },
 	planModeShengSuanYunModelInfo: { default: undefined as ModelInfo | undefined },
+	planModeCogFoundryModelInfo: { default: undefined as ModelInfo | undefined },
 
 	// Act mode configurations
 	actModeApiModelId: { default: undefined as string | undefined },
@@ -254,7 +259,9 @@ const API_HANDLER_SETTINGS_FIELDS = {
 	actModeVercelAiGatewayModelId: { default: undefined as string | undefined },
 	actModeVercelAiGatewayModelInfo: { default: undefined as ModelInfo | undefined },
 	actModeShengSuanYunModelId: { default: undefined as string | undefined },
+	actModeCogFoundryModelId: { default: undefined as string | undefined },
 	actModeShengSuanYunModelInfo: { default: undefined as ModelInfo | undefined },
+	actModeCogFoundryModelInfo: { default: undefined as ModelInfo | undefined },
 
 	// Model-specific settings
 	// The transform folds SDK provider-id spellings (e.g. `openai-compatible`)
@@ -383,8 +390,11 @@ const SECRETS_KEYS = [
 	"openai-codex-oauth-credentials", // JSON blob containing OAuth tokens for OpenAI Codex (ChatGPT subscription)
 	"wandbApiKey",
 	"shengSuanYunApiKey",
+	"cogFoundryApiKey",
 	"shengSuanYunToken",
+	"cogFoundryToken",
 	"shengSuanYunPersonalApiKey",
+	"cogFoundryPersonalApiKey",
 	"typesafeApiKey",
 ] as const
 

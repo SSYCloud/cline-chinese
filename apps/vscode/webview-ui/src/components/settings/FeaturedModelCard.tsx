@@ -4,18 +4,18 @@ import { AccountServiceClient } from "@/services/grpc-client"
 
 interface FeaturedModelCardProps {
 	displayName: string
-	description: string
+	description?: string
 	onClick: () => void
 	isSelected: boolean
-	label: string
+	label?: string
 }
 
-const CardContainer = styled.div<{ isSelected: boolean }>`
+const CardContainer = styled.div<{ $isSelected: boolean }>`
 	padding: 2px 4px;
 	margin-bottom: 2px;
 	border-radius: 3px;
 	border: 1px solid var(--vscode-textLink-foreground);
-	opacity: ${(props) => (props.isSelected ? 1 : 0.6)};
+	opacity: ${(props) => (props.$isSelected ? 1 : 0.6)};
 	cursor: pointer;
 
 	&:hover {
@@ -45,7 +45,11 @@ const Label = styled.span`
 `
 
 const Description = styled.div`
-	margin-top: 0px;
+	display: -webkit-box;
+	-webkit-line-clamp: 2;
+	-webkit-box-orient: vertical;
+	overflow: hidden;
+	overflow-wrap: anywhere;
 	font-size: 11px;
 	color: var(--vscode-descriptionForeground);
 	line-height: 1.2;
@@ -53,12 +57,12 @@ const Description = styled.div`
 
 const FeaturedModelCard: React.FC<FeaturedModelCardProps> = ({ displayName, description, onClick, isSelected, label }) => {
 	return (
-		<CardContainer isSelected={isSelected} onClick={onClick}>
+		<CardContainer $isSelected={isSelected} onClick={onClick}>
 			<ModelHeader>
 				<ModelName>{displayName}</ModelName>
-				<Label>{label}</Label>
+				{label && <Label>{label}</Label>}
 			</ModelHeader>
-			<Description>{description}</Description>
+			{description && <Description title={description}>{description}</Description>}
 		</CardContainer>
 	)
 }
@@ -70,7 +74,7 @@ export const Lure = ({ from }: { from: string }) => {
 		})
 	}
 	return (
-		<CardContainer isSelected={true}>
+		<CardContainer $isSelected={true}>
 			<p className="my-2 text-foreground text-sm">
 				仅支持点击{" "}
 				<span className="text-link cursor-pointer" onClick={handleClick}>
